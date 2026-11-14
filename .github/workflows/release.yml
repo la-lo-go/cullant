@@ -1,37 +1,65 @@
 name: Release
+run-name: Release ${{ github.event.release.tag_name || inputs.tag }}
 
 # Publishing a Release in the GitHub web interface starts this workflow. The
 # binaries are attached to that same Release, so the tag you chose there is the
 # only version input.
+#
+# The workflow runs two times for each Release. The release event runs only the
+# `dispatch` job, which starts the workflow again on the default branch. That
+# second run builds the tag. A run on a tag can read only the caches of that
+# tag, so each Release would compile from zero. A run on the default branch
+# saves its caches where the next Release can read them.
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of a published Release
+        required: true
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.release.tag_name }}
+  group: release-${{ github.event_name }}-${{ github.event.release.tag_name || inputs.tag }}
   cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
+  dispatch:
+    name: Start the build on the default branch
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run release.yml --ref "$BRANCH" -f tag="$TAG"
+
   guard:
     name: Version
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       # A tag that disagrees with the manifests would publish binaries whose
       # file names contradict the Release they hang from. Stop before building.
       - name: The tag must agree with the manifests
         id: version
         run: |
-          tag="${{ github.event.release.tag_name }}"
-          tag="${tag#v}"
+          tag="${TAG#v}"
           # tauri.conf.json intentionally delegates its version to package.json.
           # Resolve that indirection before comparing the release tag.
           conf=$(node -p "const v=require('./src-tauri/tauri.conf.json').version; v === '../package.json' ? require('./package.json').version : v")
@@ -43,12 +71,16 @@ jobs:
           echo "version=$tag" >> "$GITHUB_OUTPUT"
           echo "Releasing $tag"
 
+  # The checks run at the same time as the builds. The `publish` job attaches
+  # the installers only when the checks and all builds pass.
   checks:
     name: Checks
     needs: guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - name: Linux system dependencies
         run: |
           sudo apt-get update
@@ -84,7 +116,7 @@ jobs:
 
   desktop:
     name: ${{ matrix.name }}
-    needs: [guard, checks]
+    needs: guard
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +132,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       - name: Linux system dependencies
         if: startsWith(matrix.os, 'ubuntu')
         run: |
@@ -125,31 +159,26 @@ jobs:
       # tauri.conf.json has beforeBuildCommand=npm run build, so this also
       # builds the frontend.
       - run: npm run tauri build
-      - name: Attach the bundles to the Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          shopt -s nullglob
-          count=0
-          for f in src-tauri/target/release/bundle/*/*.{exe,msi,deb,AppImage,dmg}; do
-            echo "uploading $f"
-            gh release upload "$TAG" "$f" --clobber
-            count=$((count + 1))
-          done
-          if [ "$count" -eq 0 ]; then
-            echo "::error::the build produced no bundle"
-            ls -R src-tauri/target/release/bundle || true
-            exit 1
-          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/*/*.exe
+            src-tauri/target/release/bundle/*/*.msi
+            src-tauri/target/release/bundle/*/*.deb
+            src-tauri/target/release/bundle/*/*.AppImage
+            src-tauri/target/release/bundle/*/*.dmg
+          if-no-files-found: error
+          compression-level: 0
 
   android:
     name: Android (apk)
-    needs: [guard, checks]
+    needs: guard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
       # Without the keystore Gradle silently emits an unsigned APK, which
       # nobody can install. Say so now instead of after a ten-minute build.
       - name: The signing secrets must exist
@@ -244,10 +273,8 @@ jobs:
       # arm64-v8a only. A universal APK bundles four copies of the native
       # library for four times the size, and covers only pre-2017 phones more.
       - run: npx tauri android build --apk --target aarch64
-      - name: Verify the signature and attach the APK
+      - name: Verify the signature
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
           VERSION: ${{ needs.guard.outputs.version }}
         run: |
           # The flavour directory is not fixed. A single --target still runs
@@ -270,15 +297,37 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk"
           name="cullant-$VERSION-arm64.apk"
           cp "$apk" "$name"
-          gh release upload "$TAG" "$name" --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-android
+          path: cullant-*-arm64.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  # All or nothing: the update check and the website count a Release only when
+  # all six installers are attached.
+  publish:
+    name: Attach the installers to the Release
+    needs: [checks, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: find dist -type f -exec gh release upload "$TAG" {} --clobber \;
 
   # The Release is published before any file is attached, so the website must
-  # not rebuild on the publish event. This job waits for every bundle and the
-  # APK, then asks Cloudflare to rebuild the site, which reads the newest
-  # complete release. If one platform fails, the site keeps its old version.
+  # not rebuild on the publish event. This job waits for the installers, then
+  # asks Cloudflare to rebuild the site, which reads the newest complete
+  # release. If a check or a platform fails, the site keeps its old version.
   site:
     name: Rebuild the website
-    needs: [desktop, android]
+    needs: publish
     runs-on: ubuntu-latest
     steps:
       - name: Call the deploy hook

@@ -1,7 +1,7 @@
 name: CI
 
 # Manual only: press "Run workflow" in the Actions tab. The release workflow
-# runs the same checks on its own before it builds anything.
+# runs the same checks on its own, and attaches no installer if they fail.
 on:
   workflow_dispatch:
 
