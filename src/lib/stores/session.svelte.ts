@@ -709,19 +709,24 @@ class SessionStore {
    *  cover one tab, so both tabs are read. */
   async pruneBurstOverrides(generation: number) {
     if (catalog.scanning || this.burstOverrides.length === 0) return;
-    const tabs = await Promise.all([
-      api.queryItems("name", "photos", false),
-      api.queryItems("name", "videos", false),
-    ]);
+    let tabs;
+    try {
+      tabs = await Promise.all([
+        api.queryItems("name", "photos", false),
+        api.queryItems("name", "videos", false),
+      ]);
+    } catch {
+      return; // the prune is optional: the next open tries again
+    }
     const groups = new Set(tabs.flat().map((i) => i.groupId));
     // An empty answer is a lost read, not proof that every group is gone.
-    if (generation !== catalog.generation || groups.size === 0) return;
+    if (generation !== catalog.generation || catalog.scanning || groups.size === 0) return;
     const kept = this.burstOverrides.filter((o) => groups.has(o.anchor));
-    if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept);
+    if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept, true);
   }
 
   /** True when the list was saved and adopted for the project still open. */
-  private async saveBurstOverrides(next: BurstOverride[]): Promise<boolean> {
+  private async saveBurstOverrides(next: BurstOverride[], quiet = false): Promise<boolean> {
     const generation = catalog.generation;
     try {
       await api.setProjectSetting("burstOverrides", JSON.stringify(next));
@@ -729,7 +734,7 @@ class SessionStore {
       this.burstOverrides = next;
       return true;
     } catch (error) {
-      if (generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
+      if (!quiet && generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
       return false;
     }
   }
