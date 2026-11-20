@@ -1,0 +1,55 @@
+<script lang="ts">
+  import Layers from "@lucide/svelte/icons/layers";
+  import Timer from "@lucide/svelte/icons/timer";
+  import { session } from "../stores/session.svelte";
+
+  /** `burst` is null for a photo in no burst: the badge then shows only a timer,
+   *  which still opens the gap dialog so a longer gap can create a burst. */
+  let { id, burst }: { id: number; burst: { position: number; total: number } | null } = $props();
+</script>
+
+<button
+  class="burst"
+  class:single={!burst}
+  title={burst ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap.` : "Burst gap…"}
+  aria-label="Burst gap"
+  onclick={(e) => {
+    session.openBurstGap(id);
+    // A focused button would swallow the arrow keys.
+    e.currentTarget.blur();
+  }}
+>
+  {#if burst}
+    <Layers size={11} />{burst.position}/{burst.total}
+  {:else}
+    <Timer size={11} />
+  {/if}
+</button>
+
+<style>
+  .burst {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    padding: 1px 7px;
+    font: inherit;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: inherit;
+    background: none;
+    cursor: pointer;
+    opacity: 0.8;
+  }
+
+  .single {
+    opacity: 0.45;
+  }
+
+  .burst:hover,
+  .burst:focus-visible {
+    opacity: 1;
+    border-color: var(--accent);
+  }
+</style>

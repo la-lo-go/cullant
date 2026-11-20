@@ -12,6 +12,7 @@
   import { tooltips } from "../tooltips";
   import ZoomImage from "./ZoomImage.svelte";
   import Filmstrip from "./Filmstrip.svelte";
+  import BurstBadge from "./BurstBadge.svelte";
   import { dock, isVertical } from "../stores/dock.svelte";
   import X from "@lucide/svelte/icons/x";
   import Check from "@lucide/svelte/icons/check";
@@ -19,7 +20,6 @@
   import PinOff from "@lucide/svelte/icons/pin-off";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
-  import Layers from "@lucide/svelte/icons/layers";
   import Link2 from "@lucide/svelte/icons/link-2";
   import Unlink2 from "@lucide/svelte/icons/unlink-2";
   import { edgeBounce } from "../anim";
@@ -264,11 +264,7 @@
             <span style:color={left.label ? LABEL_COLORS[left.label] : null} title={left.label ? formatColorLabel(left.label) : undefined}>{left.name}.{left.ext}</span>
             {#if left.flag === 1}<span class="pick" title="Picked"><Check size={13} /></span>{/if}
             {#if left.flag === -1}<span class="reject" title="Rejected"><X size={13} /></span>{/if}
-            {#if b}
-              <span class="burst" title="Shot {b.position} of a burst of {b.total}">
-                <Layers size={10} />{b.position}/{b.total}
-              </span>
-            {/if}
+            <BurstBadge id={left.id} burst={b} />
             {#each left.tagIds as tagId (tagId)}
               {@const t = tags.byId.get(tagId)}
               {#if t}
@@ -322,11 +318,7 @@
             <span style:color={right.label ? LABEL_COLORS[right.label] : null} title={right.label ? formatColorLabel(right.label) : undefined}>{right.name}.{right.ext}</span>
             {#if right.flag === 1}<span class="pick" title="Picked"><Check size={13} /></span>{/if}
             {#if right.flag === -1}<span class="reject" title="Rejected"><X size={13} /></span>{/if}
-            {#if b}
-              <span class="burst" title="Shot {b.position} of a burst of {b.total}">
-                <Layers size={10} />{b.position}/{b.total}
-              </span>
-            {/if}
+            <BurstBadge id={right.id} burst={b} />
             {#each right.tagIds as tagId (tagId)}
               {@const t = tags.byId.get(tagId)}
               {#if t}
@@ -512,17 +504,6 @@
     display: inline-flex;
     align-items: center;
     color: var(--danger);
-  }
-
-  .burst {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    padding: 1px 7px;
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
   }
 
   .tagpill {
