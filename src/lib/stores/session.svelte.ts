@@ -721,13 +721,18 @@ class SessionStore {
     const groups = new Set(tabs.flat().map((i) => i.groupId));
     // An empty answer is a lost read, not proof that every group is gone.
     if (generation !== catalog.generation || catalog.scanning || groups.size === 0) return;
+    // An edit still saving is not in the list yet: pruning now would overwrite it.
+    if (this.burstSaves > 0) return;
     const kept = this.burstOverrides.filter((o) => groups.has(o.anchor));
     if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept, true);
   }
 
+  private burstSaves = 0;
+
   /** True when the list was saved and adopted for the project still open. */
   private async saveBurstOverrides(next: BurstOverride[], quiet = false): Promise<boolean> {
     const generation = catalog.generation;
+    this.burstSaves++;
     try {
       await api.setProjectSetting("burstOverrides", JSON.stringify(next));
       if (generation !== catalog.generation) return false;
@@ -736,6 +741,8 @@ class SessionStore {
     } catch (error) {
       if (!quiet && generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
       return false;
+    } finally {
+      this.burstSaves--;
     }
   }
 
