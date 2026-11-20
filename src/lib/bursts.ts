@@ -189,13 +189,12 @@ function applyOverrides(runs: Shot[][], gapSeconds: number, overrides: BurstOver
     // Never below the global gap, or the override would split the burst.
     const gap = Math.max(seconds, gapSeconds);
     const tail = (run: Shot[]) => run[run.length - 1];
-    while (at + 1 < runs.length && joins(tail(runs[at]), runs[at + 1][0], gap)) {
-      runs.splice(at, 2, [...runs[at], ...runs[at + 1]]);
-    }
-    while (at > 0 && joins(tail(runs[at - 1]), runs[at][0], gap)) {
-      runs.splice(at - 1, 2, [...runs[at - 1], ...runs[at]]);
-      at--;
-    }
+    let lo = at;
+    let hi = at;
+    while (hi + 1 < runs.length && joins(tail(runs[hi]), runs[hi + 1][0], gap)) hi++;
+    while (lo > 0 && joins(tail(runs[lo - 1]), runs[lo][0], gap)) lo--;
+    // One concat for the whole range: merging pair by pair is quadratic.
+    runs.splice(lo, hi - lo + 1, runs.slice(lo, hi + 1).flat());
   }
   return runs;
 }
@@ -227,11 +226,12 @@ export function burstAnchorOf(
   overrides: BurstOverride[] = [],
 ): number | null {
   const base = runsOf(shotsOf(items), gapSeconds);
-  const shown = applyOverrides(runsOf(shotsOf(items), gapSeconds), gapSeconds, overrides);
+  const shown = applyOverrides([...base], gapSeconds, overrides);
   const run = shown.find((r) => r.some((s) => s.ids.includes(fileId)));
   if (!run || run.length < MIN_BURST_SIZE) return null;
+  const members = new Set(run.map((s) => s.groupId));
   const anchors = base
-    .filter((r) => r.length >= MIN_BURST_SIZE && r.some((s) => run.some((t) => t.groupId === s.groupId)))
+    .filter((r) => r.length >= MIN_BURST_SIZE && members.has(r[0].groupId))
     .map((r) => r[0].groupId);
   return anchors.find((a) => overrides.some((o) => o.anchor === a)) ?? anchors[0] ?? null;
 }
@@ -257,7 +257,9 @@ export function overrideDelta(
 
 /** `overrides` with one anchor set, replacing any it had. */
 export function withOverride(overrides: BurstOverride[], next: BurstOverride): BurstOverride[] {
-  return [...overrides.filter((o) => o.anchor !== next.anchor), next];
+  return overrides.some((o) => o.anchor === next.anchor)
+    ? overrides.map((o) => (o.anchor === next.anchor ? next : o))
+    : [...overrides, next];
 }
 
 /** Read the saved list back, dropping anything that is not a usable entry. */
