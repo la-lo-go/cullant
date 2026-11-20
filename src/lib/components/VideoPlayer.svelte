@@ -35,6 +35,11 @@
   let duration = $state(0);
   let muted = $state(settings.videoMuted);
   let volume = $state(settings.videoVolume);
+  // Follow the store, so a change made in another open player reaches this one.
+  $effect(() => {
+    volume = settings.videoVolume;
+    muted = settings.videoMuted;
+  });
   let fullscreen = $state(false);
 
   // Set once a clip has run out of ways to play: the WebView refused it AND the
@@ -687,7 +692,8 @@
             max="1"
             step="0.01"
             value={muted ? 0 : volume}
-            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; settings.setVideoVolume(volume, muted); }}
+            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; }}
+            onchange={() => settings.setVideoVolume(volume, muted)}
             onpointerup={refocus}
             title="Volume"
           />

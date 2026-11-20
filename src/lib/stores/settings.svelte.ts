@@ -112,6 +112,8 @@ export const DEFAULTS: {
   copyMetadataOnLeave: boolean;
   copyMetadataMinutes: number;
   checkUpdatesAtStartup: boolean;
+  videoVolume: number;
+  videoMuted: boolean;
 } = {
   progressiveLoupe: true,
   rememberSession: true,
@@ -135,6 +137,8 @@ export const DEFAULTS: {
   copyMetadataOnLeave: true,
   copyMetadataMinutes: 0,
   checkUpdatesAtStartup: true,
+  videoVolume: 1,
+  videoMuted: false,
 };
 
 function loadBool(key: string, fallback: boolean): boolean {
@@ -159,10 +163,10 @@ function loadChoice(key: string, choices: readonly number[], fallback: number): 
 
 function loadVolume(): number {
   try {
-    const n = JSON.parse(localStorage.getItem(VIDEO_VOLUME_KEY) ?? "1");
-    return typeof n === "number" && n >= 0 && n <= 1 ? n : 1;
+    const n = JSON.parse(localStorage.getItem(VIDEO_VOLUME_KEY) ?? `${DEFAULTS.videoVolume}`);
+    return typeof n === "number" && n >= 0 && n <= 1 ? n : DEFAULTS.videoVolume;
   } catch {
-    return 1;
+    return DEFAULTS.videoVolume;
   }
 }
 
@@ -396,7 +400,7 @@ class SettingsStore {
 
   /** Video player volume and mute, shared by every clip. */
   videoVolume = $state<number>(loadVolume());
-  videoMuted = $state<boolean>(loadBool(VIDEO_MUTED_KEY, false));
+  videoMuted = $state<boolean>(loadBool(VIDEO_MUTED_KEY, DEFAULTS.videoMuted));
 
   setVideoVolume(volume: number, muted: boolean) {
     this.videoVolume = volume;
