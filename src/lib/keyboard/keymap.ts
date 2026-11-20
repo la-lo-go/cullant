@@ -38,6 +38,7 @@ export type CommandId =
   | "zoom.out"
   | "burst.prev"
   | "burst.next"
+  | "burst.gap"
   | "pair.toggleShown"
   | "pair.toggleCoupling"
   | "tag.chord"
@@ -110,6 +111,7 @@ export const COMMANDS: CommandMeta[] = [
   { id: "zoom.out", title: "Zoom out", category: "Zoom" },
   { id: "burst.prev", title: "Previous shot in burst", category: "Navigation" },
   { id: "burst.next", title: "Next shot in burst", category: "Navigation" },
+  { id: "burst.gap", title: "Burst gap…", category: "Actions" },
   { id: "pair.toggleShown", title: "Show RAW ↔ JPEG half of pair", category: "Pairs" },
   { id: "pair.toggleCoupling", title: "Decouple / recouple pair", category: "Pairs" },
   { id: "tag.chord", title: "Task tag chord (then 1-9)", category: "Actions", classify: true },
@@ -172,6 +174,7 @@ export const DEFAULT_BINDINGS: Record<CommandId, string[]> = {
   "zoom.out": ["ctrl+-"],
   "burst.prev": [","],
   "burst.next": ["."],
+  "burst.gap": ["b"],
   "pair.toggleShown": ["j"],
   "pair.toggleCoupling": ["ctrl+j"],
   "tag.chord": ["t"],

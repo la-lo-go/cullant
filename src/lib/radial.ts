@@ -32,6 +32,7 @@ import SplitSquareHorizontal from "@lucide/svelte/icons/square-split-horizontal"
 import Star from "@lucide/svelte/icons/star";
 import StarOff from "@lucide/svelte/icons/star-off";
 import Tag from "@lucide/svelte/icons/tag";
+import Timer from "@lucide/svelte/icons/timer";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import UploadCloud from "@lucide/svelte/icons/upload-cloud";
 import X from "@lucide/svelte/icons/x";
@@ -103,6 +104,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, typeof Star>> = {
   "pair.toggleCoupling": Scissors,
   "pair.toggleShown": SplitSquareHorizontal,
   "commit.open": UploadCloud,
+  "burst.gap": Timer,
   "tag.chord": Tag,
 };
 
@@ -146,6 +148,7 @@ const SHORT_LABELS: Partial<Record<CommandId, string>> = {
   "edit.rotateRight": "Rotate ↻",
   "action.moveCopy": "Move/copy",
   "commit.open": "Review changes",
+  "burst.gap": "Burst gap",
 };
 
 const SHORT_GROUPS: Record<RadialGroupId, string> = {

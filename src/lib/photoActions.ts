@@ -64,6 +64,8 @@ export function runPhotoCommand(id: CommandId, item: ItemLite, targets: Targets)
       return session.togglePairHalf(item);
     case "pair.toggleCoupling":
       return void session.togglePairCoupling(item);
+    case "burst.gap":
+      return session.openBurstGap(item.id);
     case "action.moveCopy":
       session.moveDialogTargets = { ids: [...targets.ids], asGroups: targets.asGroups };
       session.moveDialogOpen = true;
@@ -133,6 +135,7 @@ export function buildPhotoMenu(item: ItemLite, targets: Targets): MenuNode[] {
     cmd("edit.rotateLeft"),
     cmd("edit.rotateRight"),
     cmd("action.moveCopy"),
+    cmd("burst.gap"),
     { kind: "sep" },
     cmd("delete.pair"),
     ...(isPair ? [cmd("delete.rawOnly"), cmd("delete.jpegOnly")] : []),

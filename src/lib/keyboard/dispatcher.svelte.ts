@@ -51,7 +51,7 @@ const NO_REPEAT = new Set<CommandId>([
   "undo.rejection",
   "flag.toggle", "label.red", "label.yellow", "label.green", "label.blue", "label.purple",
   "ui.toggleFilterBar", "ui.search", "ui.toggleFolderTree", "ui.toggleMirror", "ui.toggleFilmstrip", "ui.toggleShortcuts",
-  "view.fullscreen", "info.toggle", "pair.toggleShown", "pair.toggleCoupling", "edit.rotateLeft", "edit.rotateRight",
+  "view.fullscreen", "info.toggle", "pair.toggleShown", "pair.toggleCoupling", "edit.rotateLeft", "edit.rotateRight", "burst.gap",
 ]);
 
 function backFromView() {
@@ -189,6 +189,9 @@ function execute(id: CommandId, e?: KeyboardEvent) {
       return session.stepBurst(-1);
     case "burst.next":
       return session.stepBurst(1);
+    case "burst.gap":
+      if (session.focused) session.openBurstGap(session.focused.id);
+      return;
     case "pair.toggleShown":
       return session.togglePairHalf();
     case "pair.toggleCoupling":
