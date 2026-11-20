@@ -1,6 +1,6 @@
 <script lang="ts">
   import homeLogoUrl from "../../logo/logo-w.svg?url";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { addPluginListener, type PluginListener } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -649,6 +649,16 @@
    * Wrap a toolbar click handler so the control releases DOM focus afterwards.
    * Focused buttons/selects would otherwise swallow arrow-key navigation.
    */
+  let chipList = $state<HTMLElement>();
+  let openFilterBtn = $state<HTMLElement>();
+  // The removed chip's button is gone, so hand focus to the next chip, or to the
+  // panel button when none is left. Otherwise keyboard focus drops to the page.
+  async function removeChip(clear: () => void, index: number) {
+    clear();
+    await tick();
+    (chipList?.querySelectorAll<HTMLElement>(".chip-x")[index] ?? openFilterBtn)?.focus();
+  }
+
   function blurring(fn: () => void): (e: Event) => void {
     return (e) => {
       fn();
@@ -841,24 +851,24 @@
                 <div class="empty-filtered">
                   <ListFilter size={28} />
                   <p>No items match the current filters</p>
-                  <ul class="filter-chips">
-                    {#each session.activeFilters as filter (filter.label)}
-                      <li>
-                        {filter.label}
-                        <button class="chip-x" aria-label={`Remove filter: ${filter.label}`} title="Remove filter" onclick={blurring(filter.clear)}>
-                          <X size={12} />
-                        </button>
-                      </li>
-                    {/each}
-                  </ul>
+                  {#if session.activeFilters.length > 0}
+                    <ul class="filter-chips" bind:this={chipList}>
+                      {#each session.activeFilters as filter, i (filter.label)}
+                        <li>
+                          {filter.label}
+                          <button class="chip-x" aria-label={`Remove filter: ${filter.label}`} title="Remove filter" onclick={() => removeChip(filter.clear, i)}>
+                            <X size={12} />
+                          </button>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
                   <div class="empty-actions">
-                    <button onclick={blurring(() => (session.filtersPanelOpen = true))}>
+                    <button bind:this={openFilterBtn} onclick={blurring(() => (session.filtersPanelOpen = true))}>
                       <ListFilter size={13} /> Open Sort &amp; Filter
                     </button>
-                    {#if session.activeFilters.length > 1}
-                      <button onclick={blurring(() => session.activeFilters.forEach((filter) => filter.clear()))}>
-                        Clear all filters
-                      </button>
+                    {#if session.filterChips.length > 1}
+                      <button onclick={blurring(() => session.clearFilters())}>Clear all filters</button>
                     {/if}
                   </div>
                 </div>

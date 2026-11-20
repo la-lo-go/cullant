@@ -3,10 +3,11 @@
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
   import { keepClamped } from "../popover";
-  import { dayKey } from "../gridGroups";
+  import { DATE_PRESETS, dayKey, formatDay } from "../gridGroups";
   import {
     session,
     LABELS,
+    FILTER_LABELS,
     type BurstFilter,
     type FlagFilter,
     type TypeFilter,
@@ -37,12 +38,12 @@
   import CalendarDays from "@lucide/svelte/icons/calendar-days";
 
   const flagOptions: { value: FlagFilter; label: string; icon?: typeof Check }[] = [
-    { value: "all", label: "All" },
-    { value: "pick", label: "Picks", icon: Check },
-    { value: "unflagged", label: "Unflagged" },
-    { value: "reject", label: "Rejects", icon: X },
-    { value: "anyflag", label: "Any flag", icon: Flag },
-    { value: "notrejected", label: "Not rejected", icon: ShieldCheck },
+    { value: "all", label: FILTER_LABELS.flag.all },
+    { value: "pick", label: FILTER_LABELS.flag.pick, icon: Check },
+    { value: "unflagged", label: FILTER_LABELS.flag.unflagged },
+    { value: "reject", label: FILTER_LABELS.flag.reject, icon: X },
+    { value: "anyflag", label: FILTER_LABELS.flag.anyflag, icon: Flag },
+    { value: "notrejected", label: FILTER_LABELS.flag.notrejected, icon: ShieldCheck },
   ];
 
   // Only tags that apply to the current media type (photos vs videos).
@@ -139,10 +140,10 @@
   const typeOptions = $derived(
     (
       [
-        { value: "all", label: "All", show: true },
-        { value: "raw", label: "RAW", show: typePresence.raw },
-        { value: "jpeg", label: "JPEG", show: typePresence.jpeg },
-        { value: "rawjpeg", label: "RAW+JPEG", show: typePresence.pair },
+        { value: "all", label: FILTER_LABELS.type.all, show: true },
+        { value: "raw", label: FILTER_LABELS.type.raw, show: typePresence.raw },
+        { value: "jpeg", label: FILTER_LABELS.type.jpeg, show: typePresence.jpeg },
+        { value: "rawjpeg", label: FILTER_LABELS.type.rawjpeg, show: typePresence.pair },
       ] as { value: TypeFilter; label: string; show: boolean }[]
     ).filter((o) => o.show),
   );
@@ -160,20 +161,10 @@
   // most recent end. Keys are ISO dates, so a plain string sort is chronological.
   const presentDays = $derived([...facets.days].sort().reverse());
   const datePresets = $derived(
-    [
-      { value: "today", label: "Today" },
-      { value: "last7days", label: "Last 7 days" },
-    ].filter((preset) => session.dateFilter === preset.value ||
+    DATE_PRESETS.filter((preset) => session.dateFilter === preset.value ||
       presentDays.some((day) => session.matchesDateFilter(day, preset.value))),
   );
 
-  const dayFormatter = new Intl.DateTimeFormat("en", {
-    weekday: "short",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
   const monthFormatter = new Intl.DateTimeFormat("en", {
     year: "numeric",
     month: "long",
@@ -204,10 +195,10 @@
   const orientationOptions = $derived(
     (
       [
-        { value: "all", label: "All" },
-        { value: "portrait", label: "Portrait" },
-        { value: "landscape", label: "Landscape" },
-        { value: "square", label: "Square" },
+        { value: "all", label: FILTER_LABELS.orientation.all },
+        { value: "portrait", label: FILTER_LABELS.orientation.portrait },
+        { value: "landscape", label: FILTER_LABELS.orientation.landscape },
+        { value: "square", label: FILTER_LABELS.orientation.square },
       ] as { value: OrientationFilter; label: string }[]
     ).filter((o) => o.value === "all" || presentOrientations.has(o.value)),
   );
@@ -253,11 +244,11 @@
   // "not in a burst" count the plain complement.
   const burstOptions = $derived(
     [
-      { value: "all", label: "All", count: catalog.items.length },
-      { value: "burst", label: "In a burst", count: session.bursts.byFile.size },
+      { value: "all", label: FILTER_LABELS.burst.all, count: catalog.items.length },
+      { value: "burst", label: FILTER_LABELS.burst.burst, count: session.bursts.byFile.size },
       {
         value: "single",
-        label: "Not in a burst",
+        label: FILTER_LABELS.burst.single,
         count: catalog.items.length - session.bursts.byFile.size,
       },
     ] as { value: BurstFilter; label: string; count: number }[],
@@ -423,7 +414,7 @@
           {#each dayGroups as group (group.key)}
             <optgroup label={group.label}>
               {#each group.days as day (day)}
-                <option value={day}>{dayFormatter.format(dateFromDayKey(day))}</option>
+                <option value={day}>{formatDay(day)}</option>
               {/each}
             </optgroup>
           {/each}

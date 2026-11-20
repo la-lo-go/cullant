@@ -12,9 +12,13 @@ import {
   type Targets,
 } from "../api";
 import { adaptiveGap, computeBursts } from "../bursts";
-import { dayKey, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
+import { DATE_PRESETS, dayKey, formatDay, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
 import { formatColorLabel } from "../colorLabels";
 import {
+  APERTURE_BUCKETS,
+  ISO_BUCKETS,
+  SHUTTER_BUCKETS,
+  type FacetBucket,
   apertureBucket,
   focalBucket,
   focalKeyLabel,
@@ -206,6 +210,23 @@ export function describeHalf(h: PairHalf): string {
   return `${h.name}: ${bits.length > 0 ? bits.join(", ") : "unmarked"}`;
 }
 
+/** Option names shared by the Sort & Filter panel and the empty-grid chips. */
+export const FILTER_LABELS = {
+  flag: { all: "All", pick: "Picks", unflagged: "Unflagged", reject: "Rejects", anyflag: "Any flag", notrejected: "Not rejected" },
+  type: { all: "All", raw: "RAW", jpeg: "JPEG", rawjpeg: "RAW+JPEG" },
+  orientation: { all: "All", portrait: "Portrait", landscape: "Landscape", square: "Square" },
+  burst: { all: "All", burst: "In a burst", single: "Not in a burst" },
+};
+
+const bucketLabel = (buckets: FacetBucket[], key: string | null) => buckets.find((b) => b.key === key)?.label ?? key;
+const dateLabel = (key: string | null) => DATE_PRESETS.find((p) => p.value === key)?.label ?? formatDay(key ?? "");
+
+/** One active filter: its chip text and the call that clears it. */
+export interface FilterChip {
+  label: string;
+  clear: () => void;
+}
+
 class SessionStore {
   flagFilter = $state<FlagFilter>("all");
   minRating = $state(0);
@@ -258,65 +279,45 @@ class SessionStore {
   /** Whether the name-search overlay is open (Ctrl+F). */
   searchOpen = $state(false);
 
-  /** True when a Sort & Filter control narrows the grid.
-   *  The type filter only counts while on the photos tab (it is inert on
-   *  videos), so switching tabs never leaves a phantom "active" badge. */
-  hasActiveFilters = $derived.by(
-    () =>
-      this.flagFilter !== "all" ||
-      this.minRating > 0 ||
-      this.labelFilter !== null ||
-      this.tagFilter !== null ||
-      this.nameFilter.trim() !== "" ||
-      (this.typeFilter !== "all" && catalog.media === "photos") ||
-      this.extFilter !== null ||
-      this.orientationFilter !== "all" ||
-      this.dateFilter !== null ||
-      this.burstKeyFilter !== null ||
-      // Same idea for bursts: a project with none offers no such control, so it
-      // must not badge the button either.
-      (this.burstFilter !== "all" && this.hasBursts) ||
-      // The five photographic-settings filters are photo-only, so they never
-      // badge the button while the videos tab is active (matching typeFilter).
-      this.hasPhotoMetadataFilters,
-  );
-  private hasPhotoMetadataFilters = $derived(catalog.media === "photos" &&
-    [this.cameraFilter, this.lensFilter, this.isoFilter, this.apertureFilter, this.focalFilter, this.shutterFilter].some((filter) => filter !== null));
-
-  /** Every filter that narrows the grid, as a chip label and the call that
-   *  clears it. The empty-grid message reads this list. Labels follow the
-   *  Sort & Filter panel; photo-only filters are skipped on the videos tab. */
-  activeFilters = $derived.by(() => {
-    const out: { label: string; clear: () => void }[] = [];
-    const add = (on: unknown, label: string, clear: () => void) => {
-      if (on) out.push({ label, clear: () => (clear(), this.clampFocus()) });
-    };
+  /** The Sort & Filter controls that narrow the grid, one chip each. Photo-only
+   *  filters are inert on the videos tab, and a burst filter is inert in a
+   *  project with no bursts, so none of them counts there. */
+  filterChips = $derived.by(() => {
     const photos = catalog.media === "photos";
-    const typeNames = { raw: "RAW", jpeg: "JPEG", rawjpeg: "RAW+JPEG", all: "" };
-    const flagNames = { pick: "Picks", reject: "Rejected", unflagged: "Unflagged", anyflag: "Any flag", notrejected: "Not rejected", all: "" };
-    const burstNames = { burst: "In a burst", single: "Not in a burst", all: "" };
-    const datePresets: Record<string, string> = { today: "Today", last7days: "Last 7 days" };
-    const tagName = tags.all.find((t) => t.id === this.tagFilter)?.name ?? this.tagFilter;
-    add(!folders.allSelected, "Folder scope", () => folders.selectOnly(null));
-    add(this.nameFilter.trim(), `Name: ${this.nameFilter.trim()}`, () => (this.nameFilter = ""));
-    add(this.dateFilter, `Date: ${datePresets[this.dateFilter ?? ""] ?? this.dateFilter}`, () => (this.dateFilter = null));
-    add(this.flagFilter !== "all", `Flag: ${flagNames[this.flagFilter]}`, () => (this.flagFilter = "all"));
-    add(this.minRating > 0, `Rating ≥ ${this.minRating}`, () => (this.minRating = 0));
-    add(this.labelFilter, `Label: ${formatColorLabel(this.labelFilter ?? "")}`, () => (this.labelFilter = null));
-    add(this.tagFilter !== null, `Tag: ${tagName}`, () => (this.tagFilter = null));
-    add(photos && this.typeFilter !== "all", `Type: ${typeNames[this.typeFilter]}`, () => (this.typeFilter = "all"));
-    add(this.extFilter, `Extension: ${this.extFilter?.toUpperCase()}`, () => (this.extFilter = null));
-    add(this.burstKeyFilter, "Burst scope: one burst", () => (this.burstKeyFilter = null));
-    add(this.orientationFilter !== "all", `Orientation: ${this.orientationFilter}`, () => (this.orientationFilter = "all"));
-    add(this.hasBursts && this.burstFilter !== "all", `Burst: ${burstNames[this.burstFilter]}`, () => (this.burstFilter = "all"));
-    add(photos && this.cameraFilter, `Camera: ${this.cameraFilter}`, () => (this.cameraFilter = null));
-    add(photos && this.lensFilter, `Lens: ${this.lensFilter}`, () => (this.lensFilter = null));
-    add(photos && this.isoFilter, `ISO: ${this.isoFilter?.split(":")[1]}`, () => (this.isoFilter = null));
-    add(photos && this.apertureFilter, `Aperture: f/${this.apertureFilter?.split(":")[1]}`, () => (this.apertureFilter = null));
-    add(photos && this.focalFilter, `Focal length: ${focalKeyLabel(this.focalFilter ?? "")}`, () => (this.focalFilter = null));
-    add(photos && this.shutterFilter, `Shutter: ${this.shutterFilter?.split(":")[1]}`, () => (this.shutterFilter = null));
-    return out;
+    const chip = (on: unknown, label: () => string, clear: () => void, photoOnly = false): FilterChip[] =>
+      on && (photos || !photoOnly) ? [{ label: label(), clear: () => (clear(), this.clampFocus()) }] : [];
+    const tag = () => tags.all.find((t) => t.id === this.tagFilter)?.name ?? `${this.tagFilter}`;
+    return [
+      ...chip(this.nameFilter.trim(), () => `File name: ${this.nameFilter.trim()}`, () => (this.nameFilter = "")),
+      ...chip(this.dateFilter, () => `Date: ${dateLabel(this.dateFilter)}`, () => (this.dateFilter = null)),
+      ...chip(this.flagFilter !== "all", () => `Flag: ${FILTER_LABELS.flag[this.flagFilter]}`, () => (this.flagFilter = "all")),
+      ...chip(this.minRating > 0, () => `Rating \u2265 ${this.minRating}`, () => (this.minRating = 0)),
+      ...chip(this.labelFilter, () => `Label: ${formatColorLabel(this.labelFilter ?? "")}`, () => (this.labelFilter = null)),
+      ...chip(this.tagFilter !== null, () => `Task tag: ${tag()}`, () => (this.tagFilter = null)),
+      ...chip(this.typeFilter !== "all", () => `Type: ${FILTER_LABELS.type[this.typeFilter]}`, () => (this.typeFilter = "all"), true),
+      ...chip(this.extFilter, () => `Extension: ${this.extFilter?.toUpperCase()}`, () => (this.extFilter = null)),
+      ...chip(this.burstKeyFilter, () => "Burst scope: one burst", () => (this.burstKeyFilter = null)),
+      ...chip(this.orientationFilter !== "all", () => `Orientation: ${FILTER_LABELS.orientation[this.orientationFilter]}`, () => (this.orientationFilter = "all")),
+      ...chip(this.hasBursts && this.burstFilter !== "all", () => `Burst: ${FILTER_LABELS.burst[this.burstFilter]}`, () => (this.burstFilter = "all")),
+      ...chip(this.cameraFilter, () => `Camera: ${this.cameraFilter}`, () => (this.cameraFilter = null), true),
+      ...chip(this.lensFilter, () => `Lens: ${this.lensFilter}`, () => (this.lensFilter = null), true),
+      ...chip(this.isoFilter, () => `ISO: ${bucketLabel(ISO_BUCKETS, this.isoFilter)}`, () => (this.isoFilter = null), true),
+      ...chip(this.apertureFilter, () => `Aperture: ${bucketLabel(APERTURE_BUCKETS, this.apertureFilter)}`, () => (this.apertureFilter = null), true),
+      ...chip(this.focalFilter, () => `Focal length: ${focalKeyLabel(this.focalFilter ?? "")}`, () => (this.focalFilter = null), true),
+      ...chip(this.shutterFilter, () => `Shutter speed: ${bucketLabel(SHUTTER_BUCKETS, this.shutterFilter)}`, () => (this.shutterFilter = null), true),
+    ];
   });
+
+  /** True when a Sort & Filter control narrows the grid. Folder scope is not
+   *  one of them: the toolbar badge and the panel's Clear leave it alone. */
+  hasActiveFilters = $derived(this.filterChips.length > 0);
+
+  /** `filterChips` plus the folder scope, for the empty-grid message. */
+  activeFilters = $derived(
+    folders.allSelected
+      ? this.filterChips
+      : [{ label: "Folder scope", clear: () => (folders.selectOnly(null), this.clampFocus()) }, ...this.filterChips],
+  );
 
   /** Clear the filter controls and keep the selected folders. */
   clearFilters() {

@@ -68,6 +68,25 @@ function pad(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
 }
 
+const dayFormatter = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+/** Readable capture day ("Fri, Nov 20, 2026") from a `dayKey`. */
+export function formatDay(day: string): string {
+  return dayFormatter.format(new Date(`${day}T00:00:00Z`));
+}
+
+/** Relative capture-day filters, offered beside the single days. */
+export const DATE_PRESETS = [
+  { value: "today", label: "Today" },
+  { value: "last7days", label: "Last 7 days" },
+];
+
 /** The calendar day a photo belongs to, as `YYYY-MM-DD`.
  *
  * capture_time/mtime are UTC unix seconds; the day is formatted in UTC to match
