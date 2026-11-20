@@ -7,7 +7,6 @@
   import { IS_ANDROID, IS_MOBILE, IS_TOUCH, IS_WINDOWS } from "$lib/platform";
   import { catalog } from "$lib/stores/catalog.svelte";
   import { session, flushSessionSave } from "$lib/stores/session.svelte";
-  import { focalKeyLabel } from "$lib/metadataFacets";
   import { settings } from "$lib/stores/settings.svelte";
   import { recent } from "$lib/stores/recent.svelte";
   import { runtimeTools } from "$lib/stores/runtimeTools.svelte";
@@ -17,8 +16,6 @@
   import { dock, isVertical } from "$lib/stores/dock.svelte";
   import { handleKeydown } from "$lib/keyboard/dispatcher.svelte";
   import { shortcutHint } from "$lib/keyboard/hints";
-  import { formatColorLabel } from "$lib/colorLabels";
-  import { folders } from "$lib/stores/folders.svelte";
   import VirtualGrid from "$lib/components/VirtualGrid.svelte";
   import FolderTree from "$lib/components/FolderTree.svelte";
   import Viewer from "$lib/components/Viewer.svelte";
@@ -60,6 +57,7 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import VideoIcon from "@lucide/svelte/icons/video";
   import ListFilter from "@lucide/svelte/icons/list-filter";
+  import X from "@lucide/svelte/icons/x";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
@@ -126,25 +124,6 @@
   let viewFrame = $state<HTMLElement | null>(null);
   const BAR_ICONS = { top: PanelTop, right: PanelRight, bottom: PanelBottom, left: PanelLeft };
   const BarIcon = $derived(BAR_ICONS[dock.actionBar]);
-  const flagNames = { all: "All", pick: "Picked", reject: "Rejected", unflagged: "Unflagged", anyflag: "Flagged", notrejected: "Not rejected" };
-  const dateNames: Record<string, string> = { today: "Today", last7days: "Last 7 days" };
-  const activeFilterSummary = $derived([
-    session.nameFilter.trim() && `Filename: ${session.nameFilter}`,
-    session.flagFilter !== "all" && `Flag: ${flagNames[session.flagFilter]}`,
-    session.minRating > 0 && `Rating: ${session.minRating}+ stars`,
-    session.labelFilter && `Label: ${formatColorLabel(session.labelFilter)}`,
-    session.tagFilter !== null && `Tag: ${tags.all.find((tag) => tag.id === session.tagFilter)?.name ?? session.tagFilter}`,
-    catalog.media === "photos" && session.typeFilter !== "all" && `Type: ${session.typeFilter.toUpperCase()}`,
-    session.extFilter && `Extension: ${session.extFilter}`,
-    session.orientationFilter !== "all" && `Orientation: ${session.orientationFilter}`,
-    session.dateFilter && `Date: ${dateNames[session.dateFilter] ?? session.dateFilter}`,
-    session.hasBursts && session.burstFilter !== "all" && `Burst: ${session.burstFilter}`,
-    session.burstKeyFilter && "Burst: selected burst",
-    ...Object.entries(folders.scope).map(([path, included]) => `${included ? "Folder" : "Excluded folder"}: ${path || "project root"}`),
-    ...[ ["Camera", session.cameraFilter], ["Lens", session.lensFilter], ["ISO", session.isoFilter], ["Aperture", session.apertureFilter], ["Focal length", session.focalFilter && focalKeyLabel(session.focalFilter)], ["Shutter", session.shutterFilter] ]
-      .filter(([, value]) => catalog.media === "photos" && value !== null)
-      .map(([label, value]) => `${label}: ${value}`),
-  ].filter(Boolean).join("; "));
   let showKeybindings = $state(false);
   let showSupport = $state(false);
   let showSettings = $state(false);
@@ -862,12 +841,26 @@
                 <div class="empty-filtered">
                   <ListFilter size={28} />
                   <p>No items match the current filters</p>
-                  <p class="filter-summary">{activeFilterSummary}</p>
-                  <button
-                    onclick={blurring(() => (session.filtersPanelOpen = true))}
-                  >
-                    <ListFilter size={13} /> Open Sort &amp; Filter
-                  </button>
+                  <ul class="filter-chips">
+                    {#each session.activeFilters as filter (filter.label)}
+                      <li>
+                        {filter.label}
+                        <button class="chip-x" aria-label={`Remove filter: ${filter.label}`} title="Remove filter" onclick={blurring(filter.clear)}>
+                          <X size={12} />
+                        </button>
+                      </li>
+                    {/each}
+                  </ul>
+                  <div class="empty-actions">
+                    <button onclick={blurring(() => (session.filtersPanelOpen = true))}>
+                      <ListFilter size={13} /> Open Sort &amp; Filter
+                    </button>
+                    {#if session.activeFilters.length > 1}
+                      <button onclick={blurring(() => session.activeFilters.forEach((filter) => filter.clear()))}>
+                        Clear all filters
+                      </button>
+                    {/if}
+                  </div>
                 </div>
               {:else}
                 <VirtualGrid items={session.filtered} />
@@ -1947,6 +1940,50 @@
   .empty-filtered button:hover {
     border-color: var(--accent);
     color: #fff;
+  }
+
+  .filter-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+  }
+
+  .filter-chips li {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    background: var(--accent-fill);
+    border-radius: var(--r-sm);
+    color: #fff;
+    padding: 3px 4px 3px 9px;
+    font-size: 12px;
+  }
+
+  .empty-filtered .chip-x {
+    padding: 3px;
+    background: none;
+    border: none;
+    color: inherit;
+    opacity: 0.7;
+  }
+
+  .empty-filtered .chip-x:hover {
+    opacity: 1;
+  }
+
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
 
   /* Anchors the GridViewPanel popover under the View toolbar button. */

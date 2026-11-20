@@ -13,9 +13,11 @@ import {
 } from "../api";
 import { adaptiveGap, computeBursts } from "../bursts";
 import { dayKey, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
+import { formatColorLabel } from "../colorLabels";
 import {
   apertureBucket,
   focalBucket,
+  focalKeyLabel,
   isoBucket,
   metaTextKey,
   shutterBucket,
@@ -280,6 +282,41 @@ class SessionStore {
   );
   private hasPhotoMetadataFilters = $derived(catalog.media === "photos" &&
     [this.cameraFilter, this.lensFilter, this.isoFilter, this.apertureFilter, this.focalFilter, this.shutterFilter].some((filter) => filter !== null));
+
+  /** Every filter that narrows the grid, as a chip label and the call that
+   *  clears it. The empty-grid message reads this list. Labels follow the
+   *  Sort & Filter panel; photo-only filters are skipped on the videos tab. */
+  activeFilters = $derived.by(() => {
+    const out: { label: string; clear: () => void }[] = [];
+    const add = (on: unknown, label: string, clear: () => void) => {
+      if (on) out.push({ label, clear: () => (clear(), this.clampFocus()) });
+    };
+    const photos = catalog.media === "photos";
+    const typeNames = { raw: "RAW", jpeg: "JPEG", rawjpeg: "RAW+JPEG", all: "" };
+    const flagNames = { pick: "Picks", reject: "Rejected", unflagged: "Unflagged", anyflag: "Any flag", notrejected: "Not rejected", all: "" };
+    const burstNames = { burst: "In a burst", single: "Not in a burst", all: "" };
+    const datePresets: Record<string, string> = { today: "Today", last7days: "Last 7 days" };
+    const tagName = tags.all.find((t) => t.id === this.tagFilter)?.name ?? this.tagFilter;
+    add(!folders.allSelected, "Folder scope", () => folders.selectOnly(null));
+    add(this.nameFilter.trim(), `Name: ${this.nameFilter.trim()}`, () => (this.nameFilter = ""));
+    add(this.dateFilter, `Date: ${datePresets[this.dateFilter ?? ""] ?? this.dateFilter}`, () => (this.dateFilter = null));
+    add(this.flagFilter !== "all", `Flag: ${flagNames[this.flagFilter]}`, () => (this.flagFilter = "all"));
+    add(this.minRating > 0, `Rating ≥ ${this.minRating}`, () => (this.minRating = 0));
+    add(this.labelFilter, `Label: ${formatColorLabel(this.labelFilter ?? "")}`, () => (this.labelFilter = null));
+    add(this.tagFilter !== null, `Tag: ${tagName}`, () => (this.tagFilter = null));
+    add(photos && this.typeFilter !== "all", `Type: ${typeNames[this.typeFilter]}`, () => (this.typeFilter = "all"));
+    add(this.extFilter, `Extension: ${this.extFilter?.toUpperCase()}`, () => (this.extFilter = null));
+    add(this.burstKeyFilter, "Burst scope: one burst", () => (this.burstKeyFilter = null));
+    add(this.orientationFilter !== "all", `Orientation: ${this.orientationFilter}`, () => (this.orientationFilter = "all"));
+    add(this.hasBursts && this.burstFilter !== "all", `Burst: ${burstNames[this.burstFilter]}`, () => (this.burstFilter = "all"));
+    add(photos && this.cameraFilter, `Camera: ${this.cameraFilter}`, () => (this.cameraFilter = null));
+    add(photos && this.lensFilter, `Lens: ${this.lensFilter}`, () => (this.lensFilter = null));
+    add(photos && this.isoFilter, `ISO: ${this.isoFilter?.split(":")[1]}`, () => (this.isoFilter = null));
+    add(photos && this.apertureFilter, `Aperture: f/${this.apertureFilter?.split(":")[1]}`, () => (this.apertureFilter = null));
+    add(photos && this.focalFilter, `Focal length: ${focalKeyLabel(this.focalFilter ?? "")}`, () => (this.focalFilter = null));
+    add(photos && this.shutterFilter, `Shutter: ${this.shutterFilter?.split(":")[1]}`, () => (this.shutterFilter = null));
+    return out;
+  });
 
   /** Clear the filter controls and keep the selected folders. */
   clearFilters() {
