@@ -127,11 +127,20 @@
     if (e.pointerId === dragPointer) release(e);
   }
 
+  // The thumb unmounts with the bar, which drops capture without an event here.
+  $effect(() => {
+    if (!scrollable) endPress();
+  });
+
   // Ends the press, so a later hover with no contact cannot seek.
-  function release(e: PointerEvent) {
+  function endPress() {
     dragging = false;
     engaged = false;
     dragPointer = -1;
+  }
+
+  function release(e: PointerEvent) {
+    endPress();
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
@@ -160,6 +169,7 @@
       onpointermove={onMove}
       onpointerup={onUp}
       onpointercancel={onUp}
+      onlostpointercapture={onUp}
     ></div>
   </div>
 {/if}
