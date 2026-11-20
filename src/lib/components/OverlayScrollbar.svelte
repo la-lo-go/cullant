@@ -51,7 +51,7 @@
   const thumbPos = $derived(INSET + fraction * (track - thumbSize));
 
   let dragging = $state(false);
-  let dragPointer = -1;
+  let dragPointer = $state(-1);
   let dragStart = 0;
   let dragStartScroll = 0;
   let dragStartCross = 0;
@@ -61,7 +61,7 @@
   // in/out quickly — a scrollbar sitting on screen at rest reads as clutter.
   // Always-visible hosts (the filmstrip) skip this and just stay shown.
   let idleVisible = $state(false);
-  const shown = $derived(alwaysVisible || idleVisible || dragging);
+  const shown = $derived(alwaysVisible || idleVisible || dragPointer >= 0);
   $effect(() => {
     void position;
     if (alwaysVisible) return;
@@ -110,7 +110,7 @@
       const across = Math.abs(cross(e) - dragStartCross);
       if (Math.max(along, across) < TOUCH_SLOP) return;
       if (across > along) {
-        dragPointer = -1; // a cross-axis swipe is not a scrollbar drag
+        release(e); // a cross-axis swipe is not a scrollbar drag
         return;
       }
       engaged = true;
@@ -124,8 +124,14 @@
   }
 
   function onUp(e: PointerEvent) {
-    if (e.pointerId !== dragPointer) return;
+    if (e.pointerId === dragPointer) release(e);
+  }
+
+  // Ends the press, so a later hover with no contact cannot seek.
+  function release(e: PointerEvent) {
     dragging = false;
+    engaged = false;
+    dragPointer = -1;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     } catch {
