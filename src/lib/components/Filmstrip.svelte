@@ -70,6 +70,9 @@
   let clientW = $state(0);
   let clientH = $state(0);
   const viewLen = $derived(vertical ? clientH : clientW);
+  // Empty space before the first and after the last cell, so each can reach the
+  // centre. With it, scroll position `i * CELL` centres cell `i`, at both ends.
+  const pad = $derived(Math.max(0, (viewLen - CELL) / 2));
 
   // Rendered thickness of a strip docked at `at`: the persisted preference, clamped.
   function thicknessFor(at: Side): number {
@@ -81,15 +84,15 @@
   // A ghost has no scroll: its canvas is shifted so the focused cell is centred.
   const ghostPos = $derived(
     Math.min(
-      Math.max(0, items.length * CELL - viewLen),
-      Math.max(0, session.focusedIndex * CELL - viewLen / 2 + CELL / 2),
+      Math.max(0, (items.length - 1) * CELL),
+      Math.max(0, session.focusedIndex * CELL),
     ),
   );
   const pos = $derived(preview ? ghostPos : scrollPos);
   // A ghost never scrolls, so it draws no cell beyond its box.
   const overscan = $derived(preview ? 0 : OVERSCAN);
-  const first = $derived(Math.max(0, Math.floor(pos / CELL) - overscan));
-  const last = $derived(Math.min(items.length, Math.ceil((pos + viewLen) / CELL) + overscan));
+  const first = $derived(Math.max(0, Math.floor((pos - pad) / CELL) - overscan));
+  const last = $derived(Math.min(items.length, Math.ceil((pos + viewLen - pad) / CELL) + overscan));
 
   // Keyed by file id in the template so each frame keeps a stable <img>:
   // scrolling adds/removes cells instead of reassigning `src` on reused nodes,
@@ -98,7 +101,7 @@
   const visible = $derived(
     items.slice(first, last).map((item, i) => {
       const index = first + i;
-      return { item, index, offset: index * CELL };
+      return { item, index, offset: pad + index * CELL };
     }),
   );
 
@@ -119,13 +122,9 @@
   let lockScrollTs = 0;
   // True between asking for a recentre and the scroll event it produces.
   //
-  // Without it, lock-carousel loses a keypress at either end of the strip: the
-  // last few photos cannot be centred, so the browser CLAMPS the recentre, and
-  // the clamped position reads back as an earlier cell — which the handler
-  // below then wrote to the focus, undoing the step that asked for it. The
-  // second press worked only because the strip was already at the limit, so no
-  // scroll event fired at all. The strip must follow the focus here, never the
-  // other way round.
+  // That event must not count as a user scroll: it would set `lockScrollTs`, and
+  // the recentre effect would then skip the next keypress made within 250 ms.
+  // The strip must follow the focus here, never the other way round.
   let selfScroll = false;
 
   // Scroll handler: track the position and, in lock-carousel mode, drive the
@@ -140,7 +139,7 @@
     }
     if (settings.lockCarousel && viewLen > 0 && items.length > 0 && !draggingSelf) {
       lockScrollTs = performance.now();
-      const centered = Math.round((scrollPos + viewLen / 2 - CELL / 2) / CELL);
+      const centered = Math.round(scrollPos / CELL);
       const idx = Math.max(0, Math.min(items.length - 1, centered));
       if (idx !== session.focusedIndex) {
         session.focusedIndex = idx;
@@ -176,7 +175,7 @@
       hasCentered = true;
       return;
     }
-    const target = Math.max(0, focused * CELL - viewLen / 2 + CELL / 2);
+    const target = focused * CELL;
     const now = performance.now();
     const rapid = now - lastRecentre < RAPID_STEP_MS;
     lastRecentre = now;
@@ -187,9 +186,9 @@
     const instant = !hasCentered || rapid || settings.lockCarousel || reduceMotion;
     selfScroll = true;
     scrollMain(target, instant ? "auto" : "smooth");
-    // A recentre that changes nothing (already there, or clamped to the same
-    // limit) fires no scroll event, so disarm on the next frame rather than
-    // leaving the flag to swallow the user's next real scroll.
+    // A recentre that changes nothing (already there) fires no scroll event, so
+    // disarm on the next frame rather than leaving the flag to swallow the
+    // user's next real scroll.
     requestAnimationFrame(() => (selfScroll = false));
     hasCentered = true;
   });
@@ -359,7 +358,7 @@
       >
         <div
           class="canvas"
-          style="{vertical ? 'height' : 'width'}:{items.length * CELL}px{preview
+          style="{vertical ? 'height' : 'width'}:{items.length * CELL + 2 * pad}px{preview
             ? `; transform: translate${vertical ? 'Y' : 'X'}(${-pos}px)`
             : ''}"
         >
@@ -485,7 +484,7 @@
           orientation={vertical ? "vertical" : "horizontal"}
           edge={side === "top" || side === "left" ? "start" : "end"}
           viewport={viewLen}
-          content={items.length * CELL}
+          content={items.length * CELL + 2 * pad}
           position={pos}
           controls={preview ? "" : "filmstrip-scroll"}
           onSeek={(to) => !preview && scrollMain(to)}
