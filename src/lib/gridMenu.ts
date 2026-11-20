@@ -13,7 +13,6 @@
  */
 
 import { api, type ItemLite, type SyncFrom } from "./api";
-import { burstAnchorOf } from "./bursts";
 import { dayKey, hasGroupValue, usefulGroupDims } from "./gridGroups";
 import { runCommand } from "./keyboard/dispatcher.svelte";
 import type { CommandId } from "./keyboard/keymap";
@@ -355,13 +354,8 @@ function idsWhere(match: (i: ItemLite) => boolean): number[] {
   return session.filtered.filter(match).map((i) => i.id);
 }
 
-/** Offered for any burst member: burst membership is project-wide, so filters
- *  that hide the other frames do not hide it. */
-function burstGapNode(burstKey: string | null, fileId: number): MenuNode[] {
-  if (burstKey === null) return [];
-  const open = () =>
-    (session.burstGapDialogFor = burstAnchorOf(catalog.items, session.burstGap.seconds, fileId, session.burstOverrides));
-  return [{ kind: "item", label: "Burst gap…", icon: Timer, run: open }];
+function burstGapNode(fileId: number): MenuNode[] {
+  return [{ kind: "item", label: "Burst gap…", icon: Timer, run: () => session.openBurstGap(fileId) }];
 }
 
 function selectBlock(index: number, item: ItemLite): MenuNode[] {
@@ -438,7 +432,7 @@ function selectBlock(index: number, item: ItemLite): MenuNode[] {
           },
         ] as MenuNode[])
       : []),
-    ...burstGapNode(burstKey, item.id),
+    ...burstGapNode(item.id),
     { kind: "sep" },
     ...(burstRun && burstRun.length > 1
       ? ([

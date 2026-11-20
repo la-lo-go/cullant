@@ -11,7 +11,7 @@ import {
   type SyncFrom,
   type Targets,
 } from "../api";
-import { adaptiveGap, computeBursts, overridesInBurst, parseOverrides, withOverride, type BurstOverride } from "../bursts";
+import { adaptiveGap, burstAnchorOf, computeBursts, overridesInBurst, parseOverrides, withOverride, type BurstOverride } from "../bursts";
 import { DATE_PRESETS, dayKey, formatDay, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
 import { formatColorLabel } from "../colorLabels";
 import {
@@ -687,6 +687,12 @@ class SessionStore {
 
   /** Anchor of the burst whose gap dialog is open, or null. */
   burstGapDialogFor = $state<number | null>(null);
+
+  /** Open the gap dialog for the burst of a photo, or for the photo itself when
+   *  it is in none, so a longer gap can create a burst. */
+  openBurstGap(fileId: number) {
+    this.burstGapDialogFor = burstAnchorOf(catalog.items, this.burstGap.seconds, fileId, this.burstOverrides);
+  }
 
   /** Load the saved gaps of the project open under `generation`. */
   async restoreBurstOverrides(generation: number) {

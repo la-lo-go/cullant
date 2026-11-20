@@ -48,7 +48,7 @@
     tabindex="-1"
   >
     <h2 id="burst-gap-title">Burst gap</h2>
-    <p>Add the shots that are close to this burst. The global gap is {gap} s.</p>
+    <p>Add the shots that are close to this photo. The global gap is {gap} s.</p>
     <label class="row">
       <span>Gap</span>
       <input type="range" min="0" max={choices.length - 1} step="1" bind:value={index} />
