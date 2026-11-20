@@ -358,10 +358,12 @@ class CatalogStore {
     view.mode = "grid";
     this.media = "photos";
     await folders.restore();
-    await session.restoreBurstOverrides();
+    if (generation !== this.generation) return;
+    await session.restoreBurstOverrides(generation);
     if (generation !== this.generation) return;
     await this.refresh();
     if (generation !== this.generation) return;
+    await session.pruneBurstOverrides();
     await this.refreshPreviewReady();
     if (generation !== this.generation) return;
     if (this.mediaCounts.photos === 0 && this.mediaCounts.videos > 0) {

@@ -695,8 +695,8 @@ class SessionStore {
   /** Anchor of the burst whose gap dialog is open, or null. */
   burstGapDialogFor = $state<number | null>(null);
 
-  async restoreBurstOverrides() {
-    const generation = catalog.generation;
+  /** Load the saved gaps of the project open under `generation`. */
+  async restoreBurstOverrides(generation: number) {
     try {
       const raw = await api.getProjectSetting("burstOverrides");
       if (generation === catalog.generation) this.burstOverrides = parseOverrides(raw);
@@ -705,16 +705,44 @@ class SessionStore {
     }
   }
 
-  /** Set the gap of one burst, or drop it with `null` to return to the global gap. */
-  async setBurstOverride(anchor: number, seconds: number | null) {
-    const rest = this.burstOverrides.filter((o) => o.anchor !== anchor);
-    const next = seconds === null ? rest : withOverride(this.burstOverrides, { anchor, seconds });
+  /** Drop saved gaps whose anchor group is gone: SQLite can reuse a group id for
+   *  an unrelated photo. Only a photo-only project, with no scan
+   *  running, can say so, because the loaded items cover one tab. */
+  async pruneBurstOverrides() {
+    if (catalog.mediaCounts.videos > 0 || catalog.scanning || catalog.items.length === 0) return;
+    const groups = new Set(catalog.items.map((i) => i.groupId));
+    const kept = this.burstOverrides.filter((o) => groups.has(o.anchor));
+    if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept);
+  }
+
+  private async saveBurstOverrides(next: BurstOverride[]) {
     const generation = catalog.generation;
     try {
       await api.setProjectSetting("burstOverrides", JSON.stringify(next));
       if (generation === catalog.generation) this.burstOverrides = next;
     } catch (error) {
       if (generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
+    }
+  }
+
+  /** Set the gap of one burst, or drop it with `null` to return to the global gap. */
+  async setBurstOverride(anchor: number, seconds: number | null) {
+    const probe = catalog.items.find((i) => i.groupId === anchor)?.id;
+    const keyOf = (list: BurstOverride[]) =>
+      probe === undefined ? undefined : computeBursts(catalog.items, this.burstGap.seconds, list).byFile.get(probe);
+    const next =
+      seconds === null
+        ? this.burstOverrides.filter((o) => o.anchor !== anchor)
+        : withOverride(this.burstOverrides, { anchor, seconds });
+    const was = keyOf(this.burstOverrides);
+    await this.saveBurstOverrides(next);
+    // The key follows the burst's first shot, so a grown burst gets a new one.
+    const now = keyOf(next);
+    if (was && now && was !== now && this.expandedBursts.has(was)) {
+      const open = new Set(this.expandedBursts);
+      open.delete(was);
+      open.add(now);
+      this.expandedBursts = open;
     }
   }
 
