@@ -255,6 +255,21 @@ export function overrideDelta(
   return sizeOf(withOverride(overrides, { anchor, seconds })) - sizeOf(overrides);
 }
 
+/** The anchors of every override that shapes the burst `anchor` shows in now.
+ *  A burst that grew through several overrides needs all of them gone to reset. */
+export function overridesInBurst(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[],
+  anchor: number,
+): number[] {
+  const bursts = computeBursts(items, gapSeconds, overrides);
+  const idOf = new Map(items.map((i) => [i.groupId, i.id]));
+  const keyOf = (a: number) => bursts.byFile.get(idOf.get(a) ?? -1);
+  const key = keyOf(anchor);
+  return key === undefined ? [anchor] : overrides.filter((o) => keyOf(o.anchor) === key).map((o) => o.anchor);
+}
+
 /** `overrides` with one anchor set, replacing any it had. */
 export function withOverride(overrides: BurstOverride[], next: BurstOverride): BurstOverride[] {
   return overrides.some((o) => o.anchor === next.anchor)
