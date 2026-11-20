@@ -368,10 +368,8 @@ class CatalogStore {
     if (prune) await session.pruneBurstOverrides(generation);
     await this.refreshPreviewReady();
     if (generation !== this.generation) return;
-    if (this.mediaCounts.photos === 0 && this.mediaCounts.videos > 0) {
-      await this.setMedia("videos");
-      if (generation !== this.generation) return;
-    }
+    await this.showVideosIfOnlyVideos();
+    if (generation !== this.generation) return;
     // A freshly opened project lands in the grid with nothing focused.
     session.clearFocus();
     // Always clears the `restoring` guard, even when the setting is off or no
@@ -381,6 +379,10 @@ class CatalogStore {
     // Backfill the delete queue for files rejected before the reject/queue
     // sync existed (once per open; idempotent).
     await session.syncRejectedToQueue();
+  }
+
+  private async showVideosIfOnlyVideos() {
+    if (this.mediaCounts.photos === 0 && this.mediaCounts.videos > 0) await this.setMedia("videos");
   }
 
   /// Apply a sort/media view remembered from a saved session, without the
