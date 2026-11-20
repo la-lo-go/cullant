@@ -708,13 +708,17 @@ class SessionStore {
     if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept);
   }
 
-  private async saveBurstOverrides(next: BurstOverride[]) {
+  /** True when the list was saved and adopted for the project still open. */
+  private async saveBurstOverrides(next: BurstOverride[]): Promise<boolean> {
     const generation = catalog.generation;
     try {
       await api.setProjectSetting("burstOverrides", JSON.stringify(next));
-      if (generation === catalog.generation) this.burstOverrides = next;
+      if (generation !== catalog.generation) return false;
+      this.burstOverrides = next;
+      return true;
     } catch (error) {
       if (generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
+      return false;
     }
   }
 
@@ -728,13 +732,14 @@ class SessionStore {
         ? this.burstOverrides.filter((o) => o.anchor !== anchor)
         : withOverride(this.burstOverrides, { anchor, seconds });
     const was = keyOf(this.burstOverrides);
-    await this.saveBurstOverrides(next);
-    // The key follows the burst's first shot, so a grown burst gets a new one.
     const now = keyOf(next);
-    if (was && now && was !== now && this.expandedBursts.has(was)) {
+    if (!(await this.saveBurstOverrides(next))) return;
+    // The key follows the burst's first shot, so a grown burst gets a new one.
+    // It keeps the edited burst's state, even when it merged into an open one.
+    if (was && now && was !== now) {
       const open = new Set(this.expandedBursts);
-      open.delete(was);
-      open.add(now);
+      if (open.delete(was)) open.add(now);
+      else open.delete(now);
       this.expandedBursts = open;
     }
   }
