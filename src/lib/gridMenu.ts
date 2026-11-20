@@ -50,9 +50,9 @@ import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
 import RotateCw from "@lucide/svelte/icons/rotate-cw";
 import Scissors from "@lucide/svelte/icons/scissors";
 import SlidersHorizontal from "@lucide/svelte/icons/sliders-horizontal";
-import Timer from "@lucide/svelte/icons/timer";
 import Star from "@lucide/svelte/icons/star";
 import Tag from "@lucide/svelte/icons/tag";
+import Timer from "@lucide/svelte/icons/timer";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import X from "@lucide/svelte/icons/x";
 
@@ -427,6 +427,11 @@ function selectBlock(index: number, item: ItemLite): MenuNode[] {
             label: session.expandedBursts.has(burstKey!) ? "Collapse this burst" : "Expand this burst",
             run: () => session.toggleBurstExpanded(burstKey!),
           },
+        ] as MenuNode[])
+      : []),
+    // Burst membership is project-wide, so filters that hide the other frames do not hide this.
+    ...(burstKey !== null
+      ? ([
           {
             kind: "item",
             label: "Burst gap…",
