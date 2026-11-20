@@ -11,7 +11,7 @@ import {
   type SyncFrom,
   type Targets,
 } from "../api";
-import { adaptiveGap, computeBursts } from "../bursts";
+import { adaptiveGap, computeBursts, parseOverrides, withOverride, type BurstOverride } from "../bursts";
 import { DATE_PRESETS, dayKey, formatDay, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
 import { formatColorLabel } from "../colorLabels";
 import {
@@ -369,6 +369,8 @@ class SessionStore {
     this.pendingCount = 0;
     this.xmpDirtyCount = 0;
     this.recoupleDialogFor = null;
+    this.burstOverrides = [];
+    this.burstGapDialogFor = null;
     this.commitDone = null;
     this.commitDialogOpen = false;
     this.moveDialogOpen = false;
@@ -682,10 +684,39 @@ class SessionStore {
       : { seconds: derived, adaptive: true };
   });
 
+  /** A longer gap for single bursts, saved with the project. */
+  burstOverrides = $state<BurstOverride[]>([]);
+
   /** file id -> burst key, for files that belong to a multi-shot burst.
    *  Computed over the whole project rather than the filtered view, so "3 of 8"
    *  keeps meaning 3 of 8 photos taken, not 3 of 8 currently visible. */
-  bursts = $derived(computeBursts(catalog.items, this.burstGap.seconds));
+  bursts = $derived(computeBursts(catalog.items, this.burstGap.seconds, this.burstOverrides));
+
+  /** Anchor of the burst whose gap dialog is open, or null. */
+  burstGapDialogFor = $state<number | null>(null);
+
+  async restoreBurstOverrides() {
+    const generation = catalog.generation;
+    try {
+      const raw = await api.getProjectSetting("burstOverrides");
+      if (generation === catalog.generation) this.burstOverrides = parseOverrides(raw);
+    } catch (error) {
+      if (generation === catalog.generation) catalog.error = `Could not load burst gaps: ${error}`;
+    }
+  }
+
+  /** Set the gap of one burst, or drop it with `null` to return to the global gap. */
+  async setBurstOverride(anchor: number, seconds: number | null) {
+    const rest = this.burstOverrides.filter((o) => o.anchor !== anchor);
+    const next = seconds === null ? rest : withOverride(this.burstOverrides, { anchor, seconds });
+    const generation = catalog.generation;
+    try {
+      await api.setProjectSetting("burstOverrides", JSON.stringify(next));
+      if (generation === catalog.generation) this.burstOverrides = next;
+    } catch (error) {
+      if (generation === catalog.generation) catalog.error = `Could not save burst gap: ${error}`;
+    }
+  }
 
   hasBursts = $derived(this.bursts.sizes.size > 0);
 

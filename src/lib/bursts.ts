@@ -217,11 +217,23 @@ export function computeBursts(
   return out;
 }
 
-/** The anchor of the burst a file belongs to under the global gap alone, or
- *  null when it is in none. */
-export function burstAnchorOf(items: ItemLite[], gapSeconds: number, fileId: number): number | null {
-  const run = runsOf(shotsOf(items), gapSeconds).find((r) => r.some((s) => s.ids.includes(fileId)));
-  return run && run.length >= MIN_BURST_SIZE ? run[0].groupId : null;
+/** The anchor to edit for the burst a file shows in now, or null when it is in
+ *  none. A burst that grew over several global bursts offers the one that has
+ *  an override, so Reset finds it. */
+export function burstAnchorOf(
+  items: ItemLite[],
+  gapSeconds: number,
+  fileId: number,
+  overrides: BurstOverride[] = [],
+): number | null {
+  const base = runsOf(shotsOf(items), gapSeconds);
+  const shown = applyOverrides(runsOf(shotsOf(items), gapSeconds), gapSeconds, overrides);
+  const run = shown.find((r) => r.some((s) => s.ids.includes(fileId)));
+  if (!run || run.length < MIN_BURST_SIZE) return null;
+  const anchors = base
+    .filter((r) => r.length >= MIN_BURST_SIZE && r.some((s) => run.some((t) => t.groupId === s.groupId)))
+    .map((r) => r[0].groupId);
+  return anchors.find((a) => overrides.some((o) => o.anchor === a)) ?? anchors[0] ?? null;
 }
 
 /** How many photos the burst of `anchor` would gain (or lose) if its override
