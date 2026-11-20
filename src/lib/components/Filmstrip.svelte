@@ -805,7 +805,7 @@
   /* A touch drag on the grip has no hover, so :active and the grip's own
      dragging class keep the tab opaque while it is held. */
   .strip-tab:hover,
-  .strip-tab:has(:focus-visible),
+  .strip-tab:has(:global(:focus-visible)),
   .strip-tab:active,
   .strip-tab:has(:global(.dragging)) {
     opacity: 1;
