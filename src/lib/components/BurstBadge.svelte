@@ -40,6 +40,8 @@
     color: inherit;
     background: none;
     cursor: pointer;
+    /* Compare's caption lets clicks through to the photo; the badge must not. */
+    pointer-events: auto;
     opacity: 0.8;
   }
 
