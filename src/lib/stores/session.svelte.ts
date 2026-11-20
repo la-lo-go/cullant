@@ -502,7 +502,7 @@ class SessionStore {
   /** Height of the filmstrip/carousel in px (persisted, drag-resizable). */
   filmstripHeight = $state<number>(loadNumPref(FILMSTRIP_HEIGHT_KEY, 104));
   /** Width of the filmstrip/carousel in px when it is docked left or right (persisted). */
-  filmstripWidth = $state<number>(loadNumPref(FILMSTRIP_WIDTH_KEY, 132));
+  filmstripWidth = $state<number>(loadNumPref(FILMSTRIP_WIDTH_KEY, 106));
 
   setShowFilmstrip(show: boolean) {
     this.showFilmstrip = show;

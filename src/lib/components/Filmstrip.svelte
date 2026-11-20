@@ -60,8 +60,9 @@
   }
   // Floor/ceiling for the drag-resize. The ceiling makes the photo box square: the
   // cell is a fixed CELL long, so a thicker strip would only crop a tall slice of each photo.
+  // The photo box is CELL - 6 long (3 px padding per side) and T - 16 thick (8 px per side).
   const MIN_T = 72;
-  const MAX_T = CELL + 16;
+  const MAX_T = CELL + 10;
 
   let root = $state<HTMLDivElement | null>(null);
   let strip = $state<HTMLDivElement | null>(null);
