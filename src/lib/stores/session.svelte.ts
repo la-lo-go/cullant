@@ -271,11 +271,6 @@ class SessionStore {
     if (filter === "last7days") return day >= this.last7DaysStart && day <= this.todayDay;
     return filter === null || day === filter;
   }
-  /** One specific burst to scope the grid to, by burst key; null = any.
-   *  Deliberately NOT persisted: burst keys are derived from the current gap
-   *  setting, so a restored one could name a burst this session never forms and
-   *  leave the grid mysteriously empty. */
-  burstKeyFilter = $state<string | null>(null);
   /** Whether the Filters dropdown panel is open. */
   filtersPanelOpen = $state(false);
   /** Whether the name-search overlay is open (Ctrl+F). */
@@ -298,7 +293,6 @@ class SessionStore {
       ...chip(this.tagFilter !== null, () => `Task tag: ${tag()}`, () => (this.tagFilter = null)),
       ...chip(this.typeFilter !== "all", () => `Type: ${FILTER_LABELS.type[this.typeFilter]}`, () => (this.typeFilter = "all"), true),
       ...chip(this.extFilter, () => `Extension: ${this.extFilter?.toUpperCase()}`, () => (this.extFilter = null)),
-      ...chip(this.burstKeyFilter, () => "Burst scope: one burst", () => (this.burstKeyFilter = null)),
       ...chip(this.orientationFilter !== "all", () => `Orientation: ${FILTER_LABELS.orientation[this.orientationFilter]}`, () => (this.orientationFilter = "all")),
       ...chip(this.hasBursts && this.burstFilter !== "all", () => `Burst: ${FILTER_LABELS.burst[this.burstFilter]}`, () => (this.burstFilter = "all")),
       ...chip(this.cameraFilter, () => `Camera: ${this.cameraFilter}`, () => (this.cameraFilter = null), true),
@@ -339,7 +333,6 @@ class SessionStore {
     this.focalFilter = null;
     this.shutterFilter = null;
     this.dateFilter = null;
-    this.burstKeyFilter = null;
     this.clampFocus();
   }
 
@@ -856,9 +849,6 @@ class SessionStore {
     if (this.burstFilter !== "all" && this.hasBursts) {
       const wantBurst = this.burstFilter === "burst";
       out = out.filter((i) => this.bursts.byFile.has(i.id) === wantBurst);
-    }
-    if (this.burstKeyFilter !== null) {
-      out = out.filter((i) => this.bursts.byFile.get(i.id) === this.burstKeyFilter);
     }
     // Photographic-settings filters. Photo-only (a video carries no camera/lens/
     // ISO/focal/aperture EXIF), so they are inert on the videos tab. camera/lens

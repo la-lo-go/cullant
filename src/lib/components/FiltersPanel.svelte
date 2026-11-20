@@ -570,27 +570,6 @@
     </section>
   {/if}
 
-  <!-- Scoping to one burst is only ever set from the grid's context menu: burst
-       keys are opaque and there can be hundreds, so there is no facet list worth
-       offering. It still needs a home here, because this panel is where a filter
-       is expected to be taken off again. -->
-  {#if session.burstKeyFilter !== null}
-    <section>
-      <span class="lbl">Burst scope</span>
-      <div class="row">
-        <button
-          class="seg active"
-          onclick={() => {
-            session.burstKeyFilter = null;
-            session.clampFocus();
-          }}
-        >
-          <span>Showing one burst — clear</span>
-        </button>
-      </div>
-    </section>
-  {/if}
-
   {#if orientationOptions.length > 1 || session.orientationFilter !== "all"}
     <section>
       <span class="lbl">Orientation</span>
