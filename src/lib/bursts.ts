@@ -140,42 +140,124 @@ export interface Bursts {
 
 export const NO_BURSTS: Bursts = { byFile: new Map(), sizes: new Map() };
 
-export function computeBursts(items: ItemLite[], gapSeconds: number): Bursts {
-  const shots = shotsOf(items);
-  const out: Bursts = { byFile: new Map(), sizes: new Map() };
-  if (shots.length === 0) return out;
+/** True when `shot` continues the run that ends in `prev`. */
+function joins(prev: Shot, shot: Shot, gapSeconds: number): boolean {
+  const sameDevice = shot.camera === prev.camera;
+  const closeInTime = shot.time - prev.time <= gapSeconds;
+  // A hash that will never arrive (the thumbnail could not be decoded)
+  // degrades to time-only, so one broken frame cannot split a burst around
+  // it. A hash that has merely not arrived YET is a different thing and must
+  // not be read as "these look alike": during an import nothing has a hash,
+  // and time alone says every photo of a fast shoot is one enormous burst
+  // that then breaks apart as the thumbnails land. Waiting shows nothing for
+  // a moment; guessing shows something wrong.
+  const undecided = shot.pending || prev.pending;
+  const looksAlike =
+    !undecided &&
+    (!shot.phash || !prev.phash || hammingHex(shot.phash, prev.phash) <= MAX_BURST_DISTANCE);
+  return sameDevice && closeInTime && looksAlike;
+}
 
-  let run: Shot[] = [];
-  const flush = () => {
-    if (run.length >= MIN_BURST_SIZE) {
-      // Keyed by the first shot, so the key is stable as long as the burst is.
-      const key = `b${run[0].groupId}`;
-      out.sizes.set(key, run.length);
-      for (const shot of run) for (const id of shot.ids) out.byFile.set(id, key);
-    }
-    run = [];
-  };
-
+/** Every run of consecutive shots, single photos included. */
+function runsOf(shots: Shot[], gapSeconds: number): Shot[][] {
+  const runs: Shot[][] = [];
   for (const shot of shots) {
-    const prev = run[run.length - 1];
-    if (prev) {
-      const sameDevice = shot.camera === prev.camera;
-      const closeInTime = shot.time - prev.time <= gapSeconds;
-      // A hash that will never arrive (the thumbnail could not be decoded)
-      // degrades to time-only, so one broken frame cannot split a burst around
-      // it. A hash that has merely not arrived YET is a different thing and must
-      // not be read as "these look alike": during an import nothing has a hash,
-      // and time alone says every photo of a fast shoot is one enormous burst
-      // that then breaks apart as the thumbnails land. Waiting shows nothing for
-      // a moment; guessing shows something wrong.
-      const undecided = shot.pending || prev.pending;
-      const looksAlike =
-        !undecided &&
-        (!shot.phash || !prev.phash || hammingHex(shot.phash, prev.phash) <= MAX_BURST_DISTANCE);
-      if (!sameDevice || !closeInTime || !looksAlike) flush();
-    }
-    run.push(shot);
+    const run = runs[runs.length - 1];
+    if (run && joins(run[run.length - 1], shot, gapSeconds)) run.push(shot);
+    else runs.push([shot]);
   }
-  flush();
+  return runs;
+}
+
+/** A longer gap for one burst. `anchor` is the group id of the first shot of
+ *  that burst under the global gap, which stays put when the burst grows. */
+export interface BurstOverride {
+  anchor: number;
+  seconds: number;
+}
+
+/** Gaps the override control offers, in seconds. */
+export const BURST_OVERRIDE_CHOICES = [3, 5, 10, 15, 30, 60] as const;
+
+/** Merge into each overridden burst the neighbor runs that fit its longer gap.
+ *  Whole runs merge: their inner gaps already passed the same test. */
+function applyOverrides(runs: Shot[][], gapSeconds: number, overrides: BurstOverride[]): Shot[][] {
+  for (const { anchor, seconds } of overrides) {
+    let at = runs.findIndex((run) => run.some((shot) => shot.groupId === anchor));
+    // A gone shot, or a burst the global gap no longer forms, has nothing to extend.
+    if (at < 0 || runs[at].length < MIN_BURST_SIZE) continue;
+    // Never below the global gap, or the override would split the burst.
+    const gap = Math.max(seconds, gapSeconds);
+    const tail = (run: Shot[]) => run[run.length - 1];
+    while (at + 1 < runs.length && joins(tail(runs[at]), runs[at + 1][0], gap)) {
+      runs.splice(at, 2, [...runs[at], ...runs[at + 1]]);
+    }
+    while (at > 0 && joins(tail(runs[at - 1]), runs[at][0], gap)) {
+      runs.splice(at - 1, 2, [...runs[at - 1], ...runs[at]]);
+      at--;
+    }
+  }
+  return runs;
+}
+
+export function computeBursts(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[] = [],
+): Bursts {
+  const out: Bursts = { byFile: new Map(), sizes: new Map() };
+  const runs = applyOverrides(runsOf(shotsOf(items), gapSeconds), gapSeconds, overrides);
+  for (const run of runs) {
+    if (run.length < MIN_BURST_SIZE) continue;
+    // Keyed by the first shot, so the key is stable as long as the burst is.
+    const key = `b${run[0].groupId}`;
+    out.sizes.set(key, run.length);
+    for (const shot of run) for (const id of shot.ids) out.byFile.set(id, key);
+  }
   return out;
+}
+
+/** The anchor of the burst a file belongs to under the global gap alone, or
+ *  null when it is in none. */
+export function burstAnchorOf(items: ItemLite[], gapSeconds: number, fileId: number): number | null {
+  const run = runsOf(shotsOf(items), gapSeconds).find((r) => r.some((s) => s.ids.includes(fileId)));
+  return run && run.length >= MIN_BURST_SIZE ? run[0].groupId : null;
+}
+
+/** How many photos the burst of `anchor` would gain (or lose) if its override
+ *  became `seconds`, against what `overrides` give now. Shares `computeBursts`,
+ *  so the preview cannot drift from what Apply does. */
+export function overrideDelta(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[],
+  anchor: number,
+  seconds: number,
+): number {
+  const probe = items.find((i) => i.groupId === anchor)?.id;
+  if (probe === undefined) return 0;
+  const sizeOf = (list: BurstOverride[]) => {
+    const b = computeBursts(items, gapSeconds, list);
+    return b.sizes.get(b.byFile.get(probe) ?? "") ?? 1;
+  };
+  return sizeOf(withOverride(overrides, { anchor, seconds })) - sizeOf(overrides);
+}
+
+/** `overrides` with one anchor set, replacing any it had. */
+export function withOverride(overrides: BurstOverride[], next: BurstOverride): BurstOverride[] {
+  return [...overrides.filter((o) => o.anchor !== next.anchor), next];
+}
+
+/** Read the saved list back, dropping anything that is not a usable entry. */
+export function parseOverrides(raw: string | null): BurstOverride[] {
+  try {
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (o): o is BurstOverride =>
+        typeof o?.anchor === "number" && Number.isFinite(o.seconds) && o.seconds > 0,
+    );
+  } catch {
+    return [];
+  }
 }
