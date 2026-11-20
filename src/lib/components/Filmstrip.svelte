@@ -1,6 +1,6 @@
 <script lang="ts">
   import { LABEL_COLORS } from "../labels";
-  import { thumbUrl, displayDims, containFit, type ItemLite } from "../api";
+  import { thumbUrl, type ItemLite } from "../api";
   import { describeHalf, session } from "../stores/session.svelte";
   import { settings } from "../stores/settings.svelte";
   import { tags } from "../stores/tags.svelte";
@@ -58,15 +58,10 @@
     if (posterFailed.has(id)) return;
     posterFailed = new Set(posterFailed).add(id);
   }
-  // .cell's own padding (see its CSS) — the box object-fit: contain fits into.
-  // It is transposed in a vertical strip.
-  const PAD_MAIN = 3;
-  const PAD_CROSS = 8;
-  const AVAIL_MAIN = CELL - PAD_MAIN * 2;
-  // Absolute floor/ceiling for the drag-resize (see onResizeMove) — the
-  // effective ceiling is the lower of MAX_T and contentMax below.
+  // Floor/ceiling for the drag-resize. The ceiling makes the photo box square: the
+  // cell is a fixed CELL long, so a thicker strip would only crop a tall slice of each photo.
   const MIN_T = 72;
-  const MAX_T = 320;
+  const MAX_T = CELL + 16;
 
   let root = $state<HTMLDivElement | null>(null);
   let strip = $state<HTMLDivElement | null>(null);
@@ -75,56 +70,13 @@
   let clientH = $state(0);
   const viewLen = $derived(vertical ? clientH : clientW);
 
-  // Thickest the strip ever needs to be: the thickness at which even the most
-  // extreme thumbnail stops growing (each thumbnail is contain-fit, so across
-  // the strip it tops out at AVAIL_MAIN * the aspect ratio that binds there:
-  // h/w for a row, w/h for a column). Dragging past that only adds empty space
-  // around every cell. With no known dims there's no content cap, just MAX_T.
-  // Memoized on the items reference: the max aspect ratios only change when the
-  // item set (hence the array reference) changes. A flag/sort/filter remap that
-  // yields the same reference reuses the cached value instead of re-scanning the
-  // whole catalog. Dimensions only become known via a catalog refresh, which
-  // also replaces the array, so a stale reference can never hide a dims change.
-  let cachedItemsRef: ItemLite[] | null = null;
-  let cachedRatios = { hOverW: 0, wOverH: 0 };
-  const ratios = $derived.by(() => {
-    if (items === cachedItemsRef) return cachedRatios;
-    let hOverW = 0;
-    let wOverH = 0;
-    for (const item of items) {
-      const dims = displayDims(item);
-      if (dims && dims.w > 0 && dims.h > 0) {
-        hOverW = Math.max(hOverW, dims.h / dims.w);
-        wOverH = Math.max(wOverH, dims.w / dims.h);
-      }
-    }
-    cachedItemsRef = items;
-    cachedRatios = { hOverW, wOverH };
-    return cachedRatios;
-  });
-  function contentMax(forVertical: boolean): number {
-    const ratio = forVertical ? ratios.wOverH : ratios.hOverW;
-    if (ratio <= 0) return MAX_T;
-    return Math.min(MAX_T, Math.max(MIN_T, Math.ceil(AVAIL_MAIN * ratio) + PAD_CROSS * 2));
-  }
-  // Rendered thickness of a strip docked at `at`: the persisted preference
-  // clamped to what the current items can actually fill (a thick preference
-  // saved from a catalog of extreme ratios must not leave dead space in
-  // another one).
+  // Rendered thickness of a strip docked at `at`: the persisted preference, clamped.
   function thicknessFor(at: Side): number {
     const v = isVertical(at);
     const preferred = v ? session.filmstripWidth : session.filmstripHeight;
-    return Math.max(MIN_T, Math.min(preferred, contentMax(v)));
+    return Math.max(MIN_T, Math.min(preferred, MAX_T));
   }
   const stripT = $derived(preview?.size ?? thicknessFor(side));
-  // Reactive: the strip is user-resizable (drag its inner edge), and unlike the
-  // (square, fixed-size) grid cell, a filmstrip cell's cross size is the OTHER
-  // free axis besides its length — object-fit: contain can bind on either one
-  // depending on the photo's own aspect ratio, so badges anchored to a fixed
-  // offset from the CELL (rather than the actual rendered photo) drift away
-  // from the image whenever the cross axis is the non-binding one.
-  const availCross = $derived(Math.max(0, stripT - PAD_CROSS * 2));
-
   // A ghost has no scroll: its canvas is shifted so the focused cell is centred.
   const ghostPos = $derived(
     Math.min(
@@ -141,22 +93,13 @@
   // Keyed by file id in the template so each frame keeps a stable <img>:
   // scrolling adds/removes cells instead of reassigning `src` on reused nodes,
   // which previously left a node showing its old thumbnail until the new one
-  // decoded — a rapid flicker on fast (right-to-left) scroll. `photoW`/`photoH`
-  // are the exact contain-fit box for the item's real aspect ratio (or the
-  // full available box, when dims aren't known yet) — see AVAIL_MAIN/availCross.
-  const visible = $derived.by(() => {
-    const out: { item: ItemLite; index: number; offset: number; photoW: number; photoH: number }[] =
-      [];
-    for (let i = first; i < last; i++) {
-      const item = items[i];
-      const dims = displayDims(item);
-      const fit = vertical
-        ? containFit(dims, availCross, AVAIL_MAIN)
-        : containFit(dims, AVAIL_MAIN, availCross);
-      out.push({ item, index: i, offset: i * CELL, photoW: fit.w, photoH: fit.h });
-    }
-    return out;
-  });
+  // decoded — a rapid flicker on fast (right-to-left) scroll.
+  const visible = $derived(
+    items.slice(first, last).map((item, i) => {
+      const index = first + i;
+      return { item, index, offset: index * CELL };
+    }),
+  );
 
   function scrollMain(pos: number, behavior: ScrollBehavior = "auto") {
     strip?.scrollTo(vertical ? { top: pos, behavior } : { left: pos, behavior });
@@ -286,7 +229,7 @@
     // Past the threshold only *flags* a pending collapse (strip stays at MIN_T,
     // dimmed) instead of committing it, so dragging back out cancels the hide.
     pendingCollapse = t < COLLAPSE_AT;
-    const clamped = Math.min(contentMax(vertical), Math.max(MIN_T, t));
+    const clamped = Math.min(MAX_T, Math.max(MIN_T, t));
     if (vertical) session.filmstripWidth = clamped;
     else session.filmstripHeight = clamped;
   }
@@ -432,49 +375,34 @@
               role="button"
               tabindex="-1"
             >
-              <!-- Sized to the item's actual contain-fit box (photoW/photoH,
-                   computed from its real aspect ratio — see `visible` above),
-                   not the cell: object-fit: contain can bind on either the
-                   width or the height axis here (unlike the grid's square
-                   cells), so anchoring badges to the cell instead of this box
-                   left them a variable, often-large distance from the image
-                   whenever height was the slack axis. -->
               <div
                 class="photo"
                 class:queued={settings.dimQueuedDeletes &&
                   (v.item.flag === -1 || session.pendingDeleteIds.has(v.item.id))}
-                style="width:{v.photoW}px; height:{v.photoH}px"
               >
-                {#if v.item.kind === 2}
-                  {#if posterFailed.has(v.item.id)}
-                    <div class="no-poster" title="{v.item.name}.{v.item.ext}">
-                      <Film size={16} />
-                      <span>{v.item.ext.toUpperCase()}</span>
-                    </div>
-                  {:else}
-                    <img
-                      alt=""
-                      decoding="async"
-                      draggable="false"
-                      use:gridThumb={{
-                        url: thumbUrl(v.item),
-                        id: v.item.id,
-                        exists: !!v.item.thumbReady,
-                        retries: 0,
-                        onfail: () => markPosterFailed(v.item.id),
-                      }}
-                    />
-                  {/if}
-                  <span class="videobadge"><Play size={9} /></span>
+                {#if v.item.kind === 2 && posterFailed.has(v.item.id)}
+                  <div class="no-poster" title="{v.item.name}.{v.item.ext}">
+                    <Film size={16} />
+                    <span>{v.item.ext.toUpperCase()}</span>
+                  </div>
                 {:else}
                   <!-- The grid's loader: the frame keeps a placeholder until its
-                       thumbnail exists, never Chromium's broken-image glyph. -->
+                       thumbnail exists, never Chromium's broken-image glyph. A
+                       video has no retries, since a missing poster is final. -->
                   <img
                     alt=""
                     decoding="async"
                     draggable="false"
-                    use:gridThumb={{ url: thumbUrl(v.item), id: v.item.id, exists: !!v.item.thumbReady }}
+                    use:gridThumb={{
+                      url: thumbUrl(v.item),
+                      id: v.item.id,
+                      exists: !!v.item.thumbReady,
+                      ...(v.item.kind === 2 && { retries: 0, onfail: () => markPosterFailed(v.item.id) }),
+                    }}
                   />
+                {/if}
+                {#if v.item.kind === 2}
+                  <span class="videobadge"><Play size={9} /></span>
                 {/if}
                 {#if settings.filmstripShowLabel && v.item.label}
                   <span class="label-bar" style:border-color={LABEL_COLORS[v.item.label]}></span>
@@ -967,15 +895,11 @@
     position: absolute;
     top: 0;
     height: 100%;
-    /* Defines the box `visible`'s containFit() sizes .photo into (see AVAIL_MAIN/
-       availCross in the script) — .photo ends up centered within whatever slack
-       that leaves, via the flex centering below. */
+    /* The padding is the gap around .photo, which fills the rest of the cell. */
     padding: 8px 3px;
     box-sizing: border-box;
     container-type: inline-size;
     display: flex;
-    align-items: center;
-    justify-content: center;
     border-radius: var(--r-md);
   }
 
@@ -1001,9 +925,10 @@
     outline-offset: -2px;
   }
 
-  /* .photo is sized (inline style) to the item's real contain-fit box, so
-     every badge below anchors to the actual visible photo. */
+  /* .photo fills the cell's content box, and the img covers it. */
   .photo {
+    flex: 1;
+    min-width: 0;
     position: relative;
     overflow: hidden;
     border-radius: var(--r-sm);
@@ -1167,7 +1092,7 @@
     color: var(--danger);
   }
 
-  /* Cell-width rows stay readable when a portrait photo is narrower than its badges. */
+  /* The rows span the cell content box, which is the photo box. */
   .info-top,
   .info-bottom {
     position: absolute;
