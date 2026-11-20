@@ -699,11 +699,17 @@ class SessionStore {
   }
 
   /** Drop saved gaps whose anchor group is gone: SQLite can reuse a group id for
-   *  an unrelated photo. Only a photo-only project, with no scan
-   *  running, can say so, because the loaded items cover one tab. */
-  async pruneBurstOverrides() {
-    if (catalog.mediaCounts.videos > 0 || catalog.scanning || catalog.items.length === 0) return;
-    const groups = new Set(catalog.items.map((i) => i.groupId));
+   *  an unrelated photo. Only a finished scan can say so, and the loaded items
+   *  cover one tab, so both tabs are read. */
+  async pruneBurstOverrides(generation: number) {
+    if (catalog.scanning || this.burstOverrides.length === 0) return;
+    const tabs = await Promise.all([
+      api.queryItems("name", "photos", false),
+      api.queryItems("name", "videos", false),
+    ]);
+    const groups = new Set(tabs.flat().map((i) => i.groupId));
+    // An empty answer is a lost read, not proof that every group is gone.
+    if (generation !== catalog.generation || groups.size === 0) return;
     const kept = this.burstOverrides.filter((o) => groups.has(o.anchor));
     if (kept.length !== this.burstOverrides.length) await this.saveBurstOverrides(kept);
   }

@@ -144,7 +144,7 @@ class CatalogStore {
       this.project = project;
       this.eventRoot = project?.rootPath ?? null;
       setMediaProjectRoot(this.eventRoot);
-      if (project) await this.refreshForOpen(generation);
+      if (project) await this.refreshForOpen(generation, false);
     } catch {
       // Preserve the transition error if the recovery read fails.
     }
@@ -180,7 +180,7 @@ class CatalogStore {
       this.invalidatePreviewReady();
       this.preloading = true;
       this.metaProgress = { done: 0, total: 0 };
-      await this.refreshForOpen(generation);
+      await this.refreshForOpen(generation, false);
       if (generation !== this.generation) return;
       // This path adopts a project the backend already opened, so the catalog is
       // populated by the line above and no scan:done of THIS session will ever
@@ -347,7 +347,9 @@ class CatalogStore {
   /// Refresh after opening a project: always land in the grid on the Photos
   /// tab, falling back to Videos for a video-only project. Then restore the
   /// remembered per-project session (sort/media/filters/focus) over the top.
-  private async refreshForOpen(generation: number) {
+  ///
+  /// `prune` is false where a scan may still run: its groups are not all in yet.
+  private async refreshForOpen(generation: number, prune = true) {
     // Guard the session-persist effect until the restore below has run, so the
     // defaults set here can never overwrite the saved blob before it loads.
     session.restoring = true;
@@ -363,7 +365,7 @@ class CatalogStore {
     if (generation !== this.generation) return;
     await this.refresh();
     if (generation !== this.generation) return;
-    await session.pruneBurstOverrides();
+    if (prune) await session.pruneBurstOverrides(generation);
     await this.refreshPreviewReady();
     if (generation !== this.generation) return;
     if (this.mediaCounts.photos === 0 && this.mediaCounts.videos > 0) {
