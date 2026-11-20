@@ -2,6 +2,7 @@
   import Layers from "@lucide/svelte/icons/layers";
   import Timer from "@lucide/svelte/icons/timer";
   import { session } from "../stores/session.svelte";
+  import { shortcutHint } from "../keyboard/hints";
 
   /** `burst` is null for a photo in no burst: the badge then shows only a timer,
    *  which still opens the gap dialog so a longer gap can create a burst. */
@@ -11,7 +12,9 @@
 <button
   class="burst"
   class:single={!burst}
-  title={burst ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap. Step with , and .` : "Burst gap…"}
+  title={burst
+    ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap. ${shortcutHint("Previous shot", "burst.prev")}. ${shortcutHint("Next shot", "burst.next")}.`
+    : "Burst gap…"}
   aria-label={burst ? `Shot ${burst.position} of ${burst.total} in burst. Change burst gap` : "Burst gap"}
   onclick={(e) => {
     session.openBurstGap(id);
