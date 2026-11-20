@@ -38,6 +38,8 @@
   const MIN_THUMB = 24;
   const INSET = 2; // gap between the thumb's ends and the container corners
   const HIDE_DELAY_MS = 900;
+  // A finger must travel this far along the bar before a touch drag scrolls.
+  const TOUCH_SLOP = 10;
 
   const track = $derived(Math.max(0, viewport - INSET * 2));
   const scrollable = $derived(content > viewport + 1 && track > 0);
@@ -52,6 +54,8 @@
   let dragPointer = -1;
   let dragStart = 0;
   let dragStartScroll = 0;
+  let dragStartCross = 0;
+  let engaged = false;
 
   // Show the thumb only while actively scrolling (plus a short linger), fading
   // in/out quickly — a scrollbar sitting on screen at rest reads as clutter.
@@ -72,12 +76,19 @@
     return orientation === "vertical" ? e.clientY : e.clientX;
   }
 
+  function cross(e: PointerEvent) {
+    return orientation === "vertical" ? e.clientX : e.clientY;
+  }
+
   function onDown(e: PointerEvent) {
     e.preventDefault();
     e.stopPropagation();
-    dragging = true;
+    // Touch and pen wait for the slop in onMove, so a tap never scrolls.
+    engaged = e.pointerType === "mouse";
+    dragging = engaged;
     dragPointer = e.pointerId;
     dragStart = coord(e);
+    dragStartCross = cross(e);
     dragStartScroll = position;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
@@ -86,20 +97,34 @@
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.pointerType !== "mouse") return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const at = coord(e) - (orientation === "vertical" ? rect.top : rect.left);
     onSeek(Math.min(maxScroll, Math.max(0, position + (at < thumbPos ? -viewport : viewport))));
   }
 
   function onMove(e: PointerEvent) {
-    if (!dragging || e.pointerId !== dragPointer) return;
+    if (e.pointerId !== dragPointer) return;
+    if (!engaged) {
+      const along = Math.abs(coord(e) - dragStart);
+      const across = Math.abs(cross(e) - dragStartCross);
+      if (Math.max(along, across) < TOUCH_SLOP) return;
+      if (across > along) {
+        dragPointer = -1; // a cross-axis swipe is not a scrollbar drag
+        return;
+      }
+      engaged = true;
+      dragging = true;
+      dragStart = coord(e); // start from here so the strip does not jump
+      dragStartScroll = position;
+    }
     const range = track - thumbSize;
     if (range <= 0) return;
     onSeek(dragStartScroll + ((coord(e) - dragStart) / range) * maxScroll);
   }
 
   function onUp(e: PointerEvent) {
-    if (!dragging || e.pointerId !== dragPointer) return;
+    if (e.pointerId !== dragPointer) return;
     dragging = false;
     try {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
