@@ -22,7 +22,8 @@
   );
 
   async function apply() {
-    await session.setBurstOverride(anchor, seconds);
+    // A no-op on a photo with no override would save an entry that does nothing.
+    if (delta !== 0 || current !== null) await session.setBurstOverride(anchor, seconds);
     close();
   }
 

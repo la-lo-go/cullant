@@ -185,7 +185,8 @@ function applyOverrides(runs: Shot[][], gapSeconds: number, overrides: BurstOver
   for (const { anchor, seconds } of overrides) {
     let at = runs.findIndex((run) => run.some((shot) => shot.groupId === anchor));
     // A gone shot has nothing to extend. A single shot may anchor: it only
-    // becomes a burst when neighbors join.
+    // becomes a burst when neighbors join. So a saved override whose burst the
+    // global gap no longer forms still applies, from its first shot.
     if (at < 0) continue;
     // Never below the global gap, or the override would split the burst.
     const gap = Math.max(seconds, gapSeconds);
