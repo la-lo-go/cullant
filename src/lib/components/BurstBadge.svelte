@@ -45,20 +45,17 @@
     cursor: pointer;
     /* Compare's caption lets clicks through to the photo; the badge must not. */
     pointer-events: auto;
+    position: relative;
     opacity: 0.8;
   }
 
-  /* A dimmer border and a full-opacity icon keep contrast above 3:1. */
+  /* A single photo shows only a timer: no border, dimmer than a burst. */
   .single {
     opacity: 0.7;
     border-color: transparent;
   }
 
   /* Invisible touch target: the pill stays small, the tap area reaches 32 px. */
-  .burst {
-    position: relative;
-  }
-
   .burst::before {
     content: "";
     position: absolute;
