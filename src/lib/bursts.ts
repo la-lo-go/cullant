@@ -184,8 +184,9 @@ export const BURST_OVERRIDE_CHOICES = [3, 5, 10, 15, 30, 60] as const;
 function applyOverrides(runs: Shot[][], gapSeconds: number, overrides: BurstOverride[]): Shot[][] {
   for (const { anchor, seconds } of overrides) {
     let at = runs.findIndex((run) => run.some((shot) => shot.groupId === anchor));
-    // A gone shot, or a burst the global gap no longer forms, has nothing to extend.
-    if (at < 0 || runs[at].length < MIN_BURST_SIZE) continue;
+    // A gone shot has nothing to extend. A single shot may anchor: it only
+    // becomes a burst when neighbors join.
+    if (at < 0) continue;
     // Never below the global gap, or the override would split the burst.
     const gap = Math.max(seconds, gapSeconds);
     const tail = (run: Shot[]) => run[run.length - 1];
@@ -216,9 +217,9 @@ export function computeBursts(
   return out;
 }
 
-/** The anchor to edit for the burst a file shows in now, or null when it is in
- *  none. A burst that grew over several global bursts offers the one that has
- *  an override, so Reset finds it. */
+/** The anchor to edit for the burst a file shows in now, or null when the file
+ *  is unknown. A photo in no burst anchors on itself. A burst that grew over
+ *  several runs offers the one that has an override, so Reset finds it. */
 export function burstAnchorOf(
   items: ItemLite[],
   gapSeconds: number,
@@ -228,11 +229,9 @@ export function burstAnchorOf(
   const base = runsOf(shotsOf(items), gapSeconds);
   const shown = applyOverrides([...base], gapSeconds, overrides);
   const run = shown.find((r) => r.some((s) => s.ids.includes(fileId)));
-  if (!run || run.length < MIN_BURST_SIZE) return null;
+  if (!run) return null;
   const members = new Set(run.map((s) => s.groupId));
-  const anchors = base
-    .filter((r) => r.length >= MIN_BURST_SIZE && members.has(r[0].groupId))
-    .map((r) => r[0].groupId);
+  const anchors = base.filter((r) => members.has(r[0].groupId)).map((r) => r[0].groupId);
   return anchors.find((a) => overrides.some((o) => o.anchor === a)) ?? anchors[0] ?? null;
 }
 
