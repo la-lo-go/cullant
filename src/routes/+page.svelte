@@ -645,10 +645,6 @@
     await catalog.open(choice.path);
   }
 
-  /**
-   * Wrap a toolbar click handler so the control releases DOM focus afterwards.
-   * Focused buttons/selects would otherwise swallow arrow-key navigation.
-   */
   let chipList = $state<HTMLElement>();
   let openFilterBtn = $state<HTMLElement>();
   // The removed chip's button is gone, so hand focus to the next chip, or to the
@@ -659,6 +655,10 @@
     (chipList?.querySelectorAll<HTMLElement>(".chip-x")[index] ?? openFilterBtn)?.focus();
   }
 
+  /**
+   * Wrap a toolbar click handler so the control releases DOM focus afterwards.
+   * Focused buttons/selects would otherwise swallow arrow-key navigation.
+   */
   function blurring(fn: () => void): (e: Event) => void {
     return (e) => {
       fn();

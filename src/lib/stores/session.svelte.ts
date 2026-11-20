@@ -219,7 +219,9 @@ export const FILTER_LABELS = {
 };
 
 const bucketLabel = (buckets: FacetBucket[], key: string | null) => buckets.find((b) => b.key === key)?.label ?? key;
-const dateLabel = (key: string | null) => DATE_PRESETS.find((p) => p.value === key)?.label ?? formatDay(key ?? "");
+// A restored session can hold any string; an invalid day must not throw inside the filter chips.
+const dateLabel = (key = "") =>
+  DATE_PRESETS.find((p) => p.value === key)?.label ?? (Number.isNaN(Date.parse(`${key}T00:00:00Z`)) ? key : formatDay(key));
 
 /** One active filter: its chip text and the call that clears it. */
 export interface FilterChip {
@@ -289,7 +291,7 @@ class SessionStore {
     const tag = () => tags.all.find((t) => t.id === this.tagFilter)?.name ?? `${this.tagFilter}`;
     return [
       ...chip(this.nameFilter.trim(), () => `File name: ${this.nameFilter.trim()}`, () => (this.nameFilter = "")),
-      ...chip(this.dateFilter, () => `Date: ${dateLabel(this.dateFilter)}`, () => (this.dateFilter = null)),
+      ...chip(this.dateFilter, () => `Date: ${dateLabel(this.dateFilter ?? undefined)}`, () => (this.dateFilter = null)),
       ...chip(this.flagFilter !== "all", () => `Flag: ${FILTER_LABELS.flag[this.flagFilter]}`, () => (this.flagFilter = "all")),
       ...chip(this.minRating > 0, () => `Rating \u2265 ${this.minRating}`, () => (this.minRating = 0)),
       ...chip(this.labelFilter, () => `Label: ${formatColorLabel(this.labelFilter ?? "")}`, () => (this.labelFilter = null)),
