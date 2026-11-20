@@ -7,6 +7,7 @@
   import { codecReason, type PlaybackReason } from "../video/codecs";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { tooltips } from "../tooltips";
+  import { settings } from "../stores/settings.svelte";
   import Play from "@lucide/svelte/icons/play";
   import Pause from "@lucide/svelte/icons/pause";
   import Volume2 from "@lucide/svelte/icons/volume-2";
@@ -32,8 +33,8 @@
   let paused = $state(true);
   let currentTime = $state(0);
   let duration = $state(0);
-  let muted = $state(false);
-  let volume = $state(1);
+  let muted = $state(settings.videoMuted);
+  let volume = $state(settings.videoVolume);
   let fullscreen = $state(false);
 
   // Set once a clip has run out of ways to play: the WebView refused it AND the
@@ -316,6 +317,15 @@
   // in a small popover above the button (touch-friendly: no permanent slider
   // eating bar width). Closed on outside click and when the chrome auto-hides.
   let volOpen = $state(false);
+  // A mouse opens it on hover; the delay lets the pointer cross the gap between
+  // the button and the popover. Touch and keyboard keep the click toggle.
+  let volCloseTimer: ReturnType<typeof setTimeout> | undefined;
+  function volHover(e: PointerEvent, open: boolean) {
+    if (e.pointerType !== "mouse") return;
+    clearTimeout(volCloseTimer);
+    if (open) volOpen = true;
+    else volCloseTimer = setTimeout(() => { volOpen = false; }, 250);
+  }
 
   // YouTube-style auto-hide of the transport chrome. `uiVisible` gates the bar's
   // opacity + the wrapper's cursor; `hovering` is true while the pointer sits on
@@ -665,7 +675,8 @@
 
     <span class="time dur">{fmt(duration)}</span>
 
-    <div class="vol-wrap">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="vol-wrap" onpointerenter={(e) => volHover(e, true)} onpointerleave={(e) => volHover(e, false)}>
       {#if volOpen}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="vol-popover" onpointerenter={() => { hovering = true; }} onpointerleave={() => { hovering = false; }}>
@@ -677,7 +688,7 @@
             max="1"
             step="0.01"
             value={muted ? 0 : volume}
-            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; }}
+            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; settings.setVideoVolume(volume, muted); }}
             onpointerup={refocus}
             title="Volume"
           />
@@ -690,7 +701,7 @@
           <VolumeX size={16} />
         </button>
       {:else}
-        <button class="ctl" disabled={failed} title="Volume" aria-label="Volume" onclick={(e) => { volOpen = !volOpen; refocus(e); }}>
+        <button class="ctl" disabled={failed} title="Volume" aria-label="Volume" onclick={(e: MouseEvent & { pointerType?: string }) => { if (e.pointerType !== "mouse") volOpen = !volOpen; refocus(e); }}>
           {#if muted || volume === 0}<VolumeX size={16} />{:else}<Volume2 size={16} />{/if}
         </button>
       {/if}

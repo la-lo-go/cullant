@@ -51,6 +51,8 @@ const FOCAL_EXACT_KEY = "cullant.focalExact";
 const COPY_METADATA_ON_LEAVE_KEY = "cullant.copyMetadataOnLeave";
 const COPY_METADATA_MINUTES_KEY = "cullant.copyMetadataMinutes";
 const CHECK_UPDATES_KEY = "cullant.checkUpdatesAtStartup";
+const VIDEO_VOLUME_KEY = "cullant.videoVolume";
+const VIDEO_MUTED_KEY = "cullant.videoMuted";
 
 export const COLOR_LABELS = ["Red", "Yellow", "Green", "Blue", "Purple"] as const;
 export type ColorLabel = (typeof COLOR_LABELS)[number];
@@ -152,6 +154,15 @@ function loadChoice(key: string, choices: readonly number[], fallback: number): 
     return choices.includes(n) ? n : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function loadVolume(): number {
+  try {
+    const n = JSON.parse(localStorage.getItem(VIDEO_VOLUME_KEY) ?? "1");
+    return typeof n === "number" && n >= 0 && n <= 1 ? n : 1;
+  } catch {
+    return 1;
   }
 }
 
@@ -381,6 +392,17 @@ class SettingsStore {
   setBurstGapSeconds(seconds: number) {
     this.burstGapSeconds = seconds;
     save(BURST_GAP_KEY, seconds);
+  }
+
+  /** Video player volume and mute, shared by every clip. */
+  videoVolume = $state<number>(loadVolume());
+  videoMuted = $state<boolean>(loadBool(VIDEO_MUTED_KEY, false));
+
+  setVideoVolume(volume: number, muted: boolean) {
+    this.videoVolume = volume;
+    this.videoMuted = muted;
+    save(VIDEO_VOLUME_KEY, volume);
+    save(VIDEO_MUTED_KEY, muted);
   }
 
   /** Ask GitHub for a newer release when the app starts. */
