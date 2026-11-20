@@ -11,8 +11,8 @@
 <button
   class="burst"
   class:single={!burst}
-  title={burst ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap.` : "Burst gap…"}
-  aria-label="Burst gap"
+  title={burst ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap. Step with , and .` : "Burst gap…"}
+  aria-label={burst ? `Shot ${burst.position} of ${burst.total} in burst. Change burst gap` : "Burst gap"}
   onclick={(e) => {
     session.openBurstGap(id);
     // A focused button would swallow the arrow keys.
@@ -45,8 +45,21 @@
     opacity: 0.8;
   }
 
+  /* A dimmer border and a full-opacity icon keep contrast above 3:1. */
   .single {
-    opacity: 0.45;
+    opacity: 0.7;
+    border-color: transparent;
+  }
+
+  /* Invisible touch target: the pill stays small, the tap area reaches 32 px. */
+  .burst {
+    position: relative;
+  }
+
+  .burst::before {
+    content: "";
+    position: absolute;
+    inset: -9px -6px;
   }
 
   .burst:hover,
