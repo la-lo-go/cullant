@@ -100,6 +100,14 @@
     return owner ? `${formatKey(shortcut)} is used by task tag "${owner.name}". Choose another key.` : "";
   }
 
+  /** The dispatcher lets a tag win over a default command key, so say which one it hides. */
+  function overrides(tag: TaskTag): string {
+    const shortcut = tag.shortcut;
+    const command = shortcut && (keymap.bindings.get(shortcut) ?? keymap.bindings.get(shortcut.replace("shift+", "")));
+    if (!command || keymap.overrides[command] !== undefined) return "";
+    return `Overrides ${COMMANDS.find((item) => item.id === command)?.title ?? command} (${formatKey(shortcut)})`;
+  }
+
   async function onKeydown(e: KeyboardEvent) {
     if (recording === null) return;
     e.preventDefault();
@@ -150,7 +158,7 @@
       <div class="list">
         {#each tags.all as tag, i}
           <span class="dot" style="background: {tag.color ?? '#888'}"></span>
-          <span class="name">{i + 1}. {tag.name}</span>
+          <span class="name">{i + 1}. {tag.name}{#if overrides(tag)} <small class="note">{overrides(tag)}</small>{/if}</span>
           <select aria-label={`Scope for ${tag.name}`} value={String(tag.scope)} disabled={saving} onchange={(e) => setScope(tag, e)}>
             {#each scopeNames as s, v}
               <option value={String(v)}>{s}</option>
@@ -214,6 +222,11 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
+  }
+
+  .note {
+    margin-left: 6px;
+    opacity: 0.6;
   }
 
   .name {
