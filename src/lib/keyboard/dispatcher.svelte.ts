@@ -326,7 +326,10 @@ export function handleKeydown(e: KeyboardEvent) {
   // there shift only means "invert auto-advance" for classification keys.
   const command =
     keymap.bindings.get(normalized) ?? keymap.bindings.get(normalizeKey(e, false));
-  if (command) {
+  const tag = tags.all.find((t) => t.shortcut === normalized);
+  // A tag shortcut was set when the key was free, so a command that later took
+  // the key as its default must not silence it. A key the user rebound wins.
+  if (command && !(tag && keymap.overrides[command] === undefined)) {
     e.preventDefault();
     if (e.repeat && NO_REPEAT.has(command)) return;
     markPressed(command);
@@ -334,7 +337,6 @@ export function handleKeydown(e: KeyboardEvent) {
     return;
   }
 
-  const tag = tags.all.find((t) => t.shortcut === normalized);
   if (tag) {
     e.preventDefault();
     if (e.repeat) return;
