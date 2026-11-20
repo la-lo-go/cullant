@@ -692,8 +692,7 @@
             max="1"
             step="0.01"
             value={muted ? 0 : volume}
-            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; }}
-            onchange={() => settings.setVideoVolume(volume, muted)}
+            oninput={(e) => { volume = e.currentTarget.valueAsNumber; muted = volume === 0; settings.setVideoVolume(volume, muted); }}
             onpointerup={refocus}
             title="Volume"
           />
