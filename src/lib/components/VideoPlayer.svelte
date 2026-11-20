@@ -372,7 +372,7 @@
     }
   });
 
-  $effect(() => () => clearIdle());
+  $effect(() => () => { clearIdle(); clearTimeout(volCloseTimer); });
 
   // Reset transport state whenever we navigate to a different clip. The element
   // is reused (same <video> node, new src), so nothing resets on its own.
@@ -678,8 +678,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="vol-wrap" onpointerenter={(e) => volHover(e, true)} onpointerleave={(e) => volHover(e, false)}>
       {#if volOpen}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="vol-popover" onpointerenter={() => { hovering = true; }} onpointerleave={() => { hovering = false; }}>
+        <div class="vol-popover">
           <input
             class="vol"
             disabled={failed}
@@ -701,7 +700,7 @@
           <VolumeX size={16} />
         </button>
       {:else}
-        <button class="ctl" disabled={failed} title="Volume" aria-label="Volume" onclick={(e: MouseEvent & { pointerType?: string }) => { if (e.pointerType !== "mouse") volOpen = !volOpen; refocus(e); }}>
+        <button class="ctl" disabled={failed} title="Volume" aria-label="Volume" onclick={(e: MouseEvent & { pointerType?: string }) => { volOpen = e.detail === 0 || e.pointerType === "touch" || e.pointerType === "pen" ? !volOpen : true; refocus(e); }}>
           {#if muted || volume === 0}<VolumeX size={16} />{:else}<Volume2 size={16} />{/if}
         </button>
       {/if}
