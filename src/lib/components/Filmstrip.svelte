@@ -122,8 +122,9 @@
   let lockScrollTs = 0;
   // True between asking for a recentre and the scroll event it produces.
   //
-  // That event must not count as a user scroll: it would set `lockScrollTs`, and
-  // the recentre effect would then skip the next keypress made within 250 ms.
+  // That event must not count as a user scroll: in lock-carousel mode it would
+  // set `lockScrollTs`, and the recentre effect would then skip the next
+  // keypress made within 250 ms.
   // The strip must follow the focus here, never the other way round.
   let selfScroll = false;
 
