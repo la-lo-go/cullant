@@ -29,6 +29,7 @@
   import KeybindingsDialog from "$lib/components/KeybindingsDialog.svelte";
   import ShortcutsOverlay from "$lib/components/ShortcutsOverlay.svelte";
   import PairSyncDialog from "$lib/components/PairSyncDialog.svelte";
+  import BurstGapDialog from "$lib/components/BurstGapDialog.svelte";
   import TagEditor from "$lib/components/TagEditor.svelte";
   import CommitDialog from "$lib/components/CommitDialog.svelte";
   import MoveDialog from "$lib/components/MoveDialog.svelte";
@@ -273,6 +274,10 @@
     }
     if (session.recoupleDialogFor !== null) {
       session.recoupleDialogFor = null;
+      return;
+    }
+    if (session.burstGapDialogFor !== null) {
+      session.burstGapDialogFor = null;
       return;
     }
     if (tags.editorOpen) {
@@ -1017,6 +1022,10 @@
 
   {#if showSupport}
     <SupportDialog onclose={() => leaveSubDialog(() => (showSupport = false))} />
+  {/if}
+
+  {#if session.burstGapDialogFor !== null}
+    <BurstGapDialog anchor={session.burstGapDialogFor} />
   {/if}
 
   {#if session.recoupleDialogFor !== null}
