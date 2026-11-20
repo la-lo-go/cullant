@@ -355,6 +355,15 @@ function idsWhere(match: (i: ItemLite) => boolean): number[] {
   return session.filtered.filter(match).map((i) => i.id);
 }
 
+/** Offered for any burst member: burst membership is project-wide, so filters
+ *  that hide the other frames do not hide it. */
+function burstGapNode(burstKey: string | null, fileId: number): MenuNode[] {
+  if (burstKey === null) return [];
+  const open = () =>
+    (session.burstGapDialogFor = burstAnchorOf(catalog.items, session.burstGap.seconds, fileId, session.burstOverrides));
+  return [{ kind: "item", label: "Burst gap…", icon: Timer, run: open }];
+}
+
 function selectBlock(index: number, item: ItemLite): MenuNode[] {
   const burstKey = session.bursts.byFile.get(item.id) ?? null;
   const burstRun = burstKey === null ? undefined : session.burstRuns.get(burstKey);
@@ -429,17 +438,7 @@ function selectBlock(index: number, item: ItemLite): MenuNode[] {
           },
         ] as MenuNode[])
       : []),
-    // Burst membership is project-wide, so filters that hide the other frames do not hide this.
-    ...(burstKey !== null
-      ? ([
-          {
-            kind: "item",
-            label: "Burst gap…",
-            icon: Timer,
-            run: () => (session.burstGapDialogFor = burstAnchorOf(catalog.items, session.burstGap.seconds, item.id, session.burstOverrides)),
-          },
-        ] as MenuNode[])
-      : []),
+    ...burstGapNode(burstKey, item.id),
     { kind: "sep" },
     ...(burstRun && burstRun.length > 1
       ? ([
