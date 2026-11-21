@@ -7,7 +7,7 @@
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
   import { modalFocus } from "../modal";
-  import { BURST_OVERRIDE_CHOICES, burstPreview, burstRuns, type PreviewShot } from "../bursts";
+  import { BURST_OVERRIDE_CHOICES, burstPreviewer, type PreviewShot } from "../bursts";
 
   let { anchor }: { anchor: number } = $props();
 
@@ -26,14 +26,10 @@
   let index = $state(Math.max(start, 0));
   const last = stops.length - 1;
   let range: HTMLInputElement;
-  // The catalog does not change while the dialog is open, so group it once: a step then only
-  // re-applies the overrides.
-  const base = burstRuns(catalog.items, gap);
-  // Apply's own functions build this, so the fan is the burst Apply leaves. The first
-  // stop applies Reset, which drops every override in the burst.
-  const preview = $derived(
-    burstPreview(catalog.items, gap, session.burstOverrides, anchor, index === 0 ? null : stops[index], base),
-  );
+  // A rescan can replace the catalog while the dialog is open, so the grouping follows it. A step
+  // only re-applies the overrides. The first stop is Reset, which drops every override in the burst.
+  const previewer = $derived(burstPreviewer(catalog.items, gap, session.burstOverrides, anchor));
+  const preview = $derived(previewer(index === 0 ? null : stops[index]));
   const count = (state: PreviewShot["state"]) => preview.shots.filter((s) => s.state === state).length;
   const adds = $derived(count("added"));
   const removes = $derived(count("removed"));
@@ -79,18 +75,17 @@
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
-  // The strip can move while the dialog is open: a resize, a rotation or a layout change.
+    // A neighbour panel can move it without resizing it, so check every frame.
   onMount(() => {
-    const el = document.querySelector(".filmstrip");
-    const measure = () => (strip = el?.getBoundingClientRect() ?? null);
-    measure();
-    const watch = new ResizeObserver(measure);
-    if (el) watch.observe(el);
-    addEventListener("resize", measure);
-    return () => {
-      watch.disconnect();
-      removeEventListener("resize", measure);
+    let frame = 0;
+    const measure = () => {
+      const r = document.querySelector(".filmstrip")?.getBoundingClientRect() ?? null;
+      const same = r === strip || (r && strip && ["left", "top", "right", "bottom"].every((k) => r[k as "left"] === strip![k as "left"]));
+      if (!same) strip = r;
+      frame = requestAnimationFrame(measure);
     };
+    measure();
+    return () => cancelAnimationFrame(frame);
   });
   const hole = $derived(
     strip &&
