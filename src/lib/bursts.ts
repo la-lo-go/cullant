@@ -220,7 +220,7 @@ export function computeBursts(
 
 /** The anchor to edit for the burst a file shows in now, or null when the file
  *  is unknown. A photo in no burst anchors on itself. A burst that grew over
- *  several runs offers the one that has an override, so Reset finds it. */
+ *  several runs offers the one that has an override, so the first stop finds it. */
 export function burstAnchorOf(
   items: ItemLite[],
   gapSeconds: number,
@@ -246,13 +246,35 @@ export function overrideDelta(
   anchor: number,
   seconds: number,
 ): number {
+  return sizeChange(items, gapSeconds, overrides, anchor, withOverride(overrides, { anchor, seconds }));
+}
+
+/** The change in burst size that Reset brings: it drops every override in the
+ *  burst, not only the one of `anchor`, so it can differ from `overrideDelta`. */
+export function resetDelta(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[],
+  anchor: number,
+): number {
+  const drop = overridesInBurst(items, gapSeconds, overrides, anchor);
+  return sizeChange(items, gapSeconds, overrides, anchor, overrides.filter((o) => !drop.includes(o.anchor)));
+}
+
+function sizeChange(
+  items: ItemLite[],
+  gapSeconds: number,
+  from: BurstOverride[],
+  anchor: number,
+  to: BurstOverride[],
+): number {
   const probe = items.find((i) => i.groupId === anchor)?.id;
   if (probe === undefined) return 0;
   const sizeOf = (list: BurstOverride[]) => {
     const b = computeBursts(items, gapSeconds, list);
     return b.sizes.get(b.byFile.get(probe) ?? "") ?? 1;
   };
-  return sizeOf(withOverride(overrides, { anchor, seconds })) - sizeOf(overrides);
+  return sizeOf(to) - sizeOf(from);
 }
 
 /** The anchors of every override that shapes the burst `anchor` shows in now.
