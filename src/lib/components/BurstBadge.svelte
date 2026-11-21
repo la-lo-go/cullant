@@ -63,9 +63,9 @@
     inset: -9px -6px;
   }
 
-  .burst:hover,
   .burst:focus-visible {
     opacity: 1;
-    border-color: var(--accent);
+    /* The border stays; an outside ring would double it. */
+    outline-offset: -2px;
   }
 </style>
