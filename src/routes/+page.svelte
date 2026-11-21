@@ -1025,7 +1025,10 @@
   {/if}
 
   {#if session.burstGapDialogFor !== null}
-    <BurstGapDialog anchor={session.burstGapDialogFor} />
+    <!-- A new anchor needs a fresh dialog: the saved stop is read once, on open. -->
+    {#key session.burstGapDialogFor}
+      <BurstGapDialog anchor={session.burstGapDialogFor} />
+    {/key}
   {/if}
 
   {#if session.recoupleDialogFor !== null}
