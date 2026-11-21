@@ -1994,7 +1994,9 @@
     opacity: 0.7;
   }
 
+  /* The global button:hover fill would paint a grey square on the chip. */
   .empty-filtered .chip-x:hover {
+    background: none;
     opacity: 1;
   }
 
