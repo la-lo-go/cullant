@@ -149,8 +149,20 @@
     cursor: pointer;
   }
 
-  button:hover,
-  .primary {
+  button:hover {
     border-color: var(--accent);
+  }
+
+  /* Same primary look as ConfirmDialog's accent button. */
+  .primary {
+    border-color: transparent;
+    background: var(--accent-fill);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .primary:hover {
+    border-color: transparent;
+    filter: brightness(1.15);
   }
 </style>
