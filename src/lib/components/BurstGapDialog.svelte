@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { session } from "../stores/session.svelte";
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
   import { modalFocus } from "../modal";
-  import { BURST_OVERRIDE_CHOICES, overrideDelta } from "../bursts";
+  import { BURST_OVERRIDE_CHOICES, overrideDelta, resetDelta } from "../bursts";
 
   let { anchor }: { anchor: number } = $props();
 
@@ -16,17 +15,20 @@
   const gapName = session.burstGap.adaptive ? "adaptive gap" : "fixed gap";
   // The first stop is the global gap itself: it means "no override".
   const stops = [gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)];
-  const label = (s: number) => (s >= 60 ? `${s / 60} min` : `${s} s`);
+  const label = (s: number) => (s >= 60 ? `${s / 60}\u00a0min` : `${s}\u00a0s`);
   const current = session.burstOverrides.find((o) => o.anchor === anchor)?.seconds ?? null;
   const start = stops.findIndex((s) => s >= (current ?? 0));
 
   let index = $state(Math.max(start, 0));
   const last = stops.length - 1;
-  // One bursts pass per stop is costly on big shoots, so count once per catalog, not per edit.
-  const deltas = $derived.by(() => {
-    catalog.generation;
-    return untrack(() => stops.map((s) => overrideDelta(catalog.items, gap, session.burstOverrides, anchor, s)));
-  });
+  let range: HTMLInputElement;
+  // The first stop applies Reset, which drops every override in the burst, so it counts that.
+  const deltaAt = (i: number) =>
+    i === 0
+      ? resetDelta(catalog.items, gap, session.burstOverrides, anchor)
+      : overrideDelta(catalog.items, gap, session.burstOverrides, anchor, stops[i]);
+  // One bursts pass per stop is costly on big shoots, so count once, when the dialog opens.
+  const deltas = stops.map((_, i) => deltaAt(i));
   const delta = $derived(deltas[index]);
   const count = (d: number) => (d >= 0 ? `+${d}` : `${d}`);
   const noun = (d: number) => (Math.abs(d) === 1 ? "photo" : "photos");
@@ -37,7 +39,7 @@
     // The first stop is the global gap: drop the override instead of saving one that does nothing.
     if (index === 0) {
       if (current !== null) await session.setBurstOverride(anchor, null);
-    } else if (delta !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
+    } else if (deltaAt(index) !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
     close();
   }
 
@@ -70,17 +72,21 @@
         min="0"
         max={last}
         step="1"
+        bind:this={range}
         bind:value={index}
         aria-label="Gap"
-        aria-valuetext="{label(stops[index])}, {delta < 0 ? "removes" : "adds"} {Math.abs(delta)} {noun(delta)}"
+        aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {delta < 0 ? "removes" : "adds"} {Math.abs(delta)} {noun(delta)}"
       />
       <div class="ticks">
         {#each stops as s, i}
-          <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => (index = i)}>{label(s)}</button>
+          <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => {
+              index = i;
+              range.focus();
+            }}>{label(s)}</button>
         {/each}
       </div>
     </div>
-    <p class="delta" aria-live="polite">{delta === 0 ? "No change" : `${count(delta)} ${noun(delta)}`}</p>
+    <p class="delta">{delta === 0 ? "No change" : `${count(delta)} ${noun(delta)}`}</p>
     <div class="actions">
       <button onclick={close}>Cancel</button>
       <button class="primary" onclick={apply}>Apply</button>
@@ -134,7 +140,7 @@
   .ticks {
     position: relative;
     height: 18px;
-    font-size: 11px;
+    font-size: var(--fs-xs);
   }
 
   .count,
@@ -150,7 +156,8 @@
   }
 
   .count.zero {
-    opacity: 0.35;
+    color: var(--text-faint);
+    opacity: 1;
   }
 
   .count.on {
@@ -166,6 +173,7 @@
     margin: 2px 0;
     background: transparent;
     appearance: none;
+    -webkit-appearance: none;
     cursor: pointer;
   }
 
@@ -177,6 +185,7 @@
 
   .scale input::-webkit-slider-thumb {
     appearance: none;
+    -webkit-appearance: none;
     width: var(--thumb);
     height: var(--thumb);
     margin-top: -6px;
@@ -185,9 +194,14 @@
     background: var(--surface-2);
   }
 
+  /* The ring sits on the thumb: a ring on the whole row would run into the counts. */
   .scale input:focus-visible {
+    outline: none;
+  }
+
+  .scale input:focus-visible::-webkit-slider-thumb {
     outline: 2px solid var(--accent);
-    outline-offset: 4px;
+    outline-offset: 2px;
   }
 
   .tick {
@@ -195,8 +209,14 @@
     padding: 2px 4px;
     border: none;
     background: none;
-    font-size: 11px;
+    font-size: var(--fs-xs);
     opacity: 0.7;
+  }
+
+  @media (hover: hover) {
+    .tick:hover {
+      opacity: 1;
+    }
   }
 
   .tick.on {
