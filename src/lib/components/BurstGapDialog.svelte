@@ -11,6 +11,8 @@
   const dismiss = backdropDismiss(close);
 
   const gap = session.burstGap.seconds;
+  // Settings names the fixed value "Fixed gap"; in adaptive mode the gap comes from the shoot.
+  const gapName = session.burstGap.adaptive ? "adaptive gap" : "fixed gap";
   const choices = BURST_OVERRIDE_CHOICES.filter((s) => s > gap);
   const current = session.burstOverrides.find((o) => o.anchor === anchor)?.seconds ?? null;
   const start = choices.findIndex((s) => s >= (current ?? 0));
@@ -49,18 +51,18 @@
     tabindex="-1"
   >
     <h2 id="burst-gap-title">Burst gap</h2>
-    <p>Add the shots that are close to this photo. The global gap is {gap} s.</p>
+    <p>Use a longer gap for this burst only. The {gapName} is {gap}&nbsp;s.</p>
     <label class="row">
       <span>Gap</span>
       <input type="range" min="0" max={choices.length - 1} step="1" bind:value={index} />
-      <output>{seconds} s</output>
+      <output>{seconds}&nbsp;s</output>
     </label>
     <p class="delta" aria-live="polite">
       {delta === 0 ? "No change" : `${delta > 0 ? "+" : ""}${delta} ${Math.abs(delta) === 1 ? "photo" : "photos"}`}
     </p>
     <div class="actions">
       {#if current !== null}
-        <button class="reset" onclick={reset}>Reset to global gap</button>
+        <button class="reset" onclick={reset}>Reset to {gapName}</button>
       {/if}
       <button onclick={close}>Cancel</button>
       <button class="primary" onclick={apply}>Apply</button>
