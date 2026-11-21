@@ -107,17 +107,30 @@
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
-    // A neighbour panel can move it without resizing it, so check every frame.
+  const same = (a: DOMRect | null, b: DOMRect | null) =>
+    a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom);
   onMount(() => {
-    let frame = 0;
+    let el: Element | null = null;
     const measure = () => {
-      const r = document.querySelector(".filmstrip")?.getBoundingClientRect() ?? null;
-      const same = r === strip || (r && strip && ["left", "top", "right", "bottom"].every((k) => r[k as "left"] === strip![k as "left"]));
-      if (!same) strip = r;
-      frame = requestAnimationFrame(measure);
+      const next = document.querySelector(".filmstrip");
+      if (next !== el) {
+        if (el) observer.unobserve(el);
+        if (next) observer.observe(next);
+        el = next;
+      }
+      const r = next?.getBoundingClientRect() ?? null;
+      if (!same(r, strip)) strip = r;
     };
+    const observer = new ResizeObserver(measure);
     measure();
-    return () => cancelAnimationFrame(frame);
+    addEventListener("resize", measure);
+    // A neighbour panel can move the strip without resizing it, so a slow check covers that.
+    const timer = setInterval(measure, 250);
+    return () => {
+      observer.disconnect();
+      removeEventListener("resize", measure);
+      clearInterval(timer);
+    };
   });
   const hole = $derived(
     strip &&
