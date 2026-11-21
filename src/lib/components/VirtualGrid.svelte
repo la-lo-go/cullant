@@ -26,8 +26,6 @@
   import { gridThumb } from "../thumbLoader";
   import type { MenuNode } from "../menu";
   import Check from "@lucide/svelte/icons/check";
-  import Plus from "@lucide/svelte/icons/plus";
-  import Minus from "@lucide/svelte/icons/minus";
   import X from "@lucide/svelte/icons/x";
   import Scissors from "@lucide/svelte/icons/scissors";
   import Play from "@lucide/svelte/icons/play";
@@ -1366,8 +1364,6 @@
         role="button"
         tabindex="-1"
       >
-        {#if mark === "added"}<span class="gap-mark"><Plus size={10} strokeWidth={3} /></span>{/if}
-        {#if mark === "removed"}<span class="gap-mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
         <div
           class="frame"
           class:stacked
@@ -1892,34 +1888,12 @@
   }
 
   .cell.member:not(.focused) {
-    outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-
-  .cell.added:not(.focused) {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    outline-color: color-mix(in srgb, var(--accent) 45%, transparent);
   }
 
   .cell.removed .frame {
     opacity: 0.4;
     filter: grayscale(1);
-  }
-
-  .gap-mark {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    z-index: 3;
-    width: 16px;
-    height: 16px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--accent-fill);
-    color: #fff;
-  }
-
-  .gap-mark.gone {
-    background: var(--danger-fill);
   }
 
   .cell.selected {

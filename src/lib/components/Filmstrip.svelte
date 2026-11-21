@@ -20,8 +20,6 @@
   import Play from "@lucide/svelte/icons/play";
   import Film from "@lucide/svelte/icons/film";
   import Layers from "@lucide/svelte/icons/layers";
-  import Plus from "@lucide/svelte/icons/plus";
-  import Minus from "@lucide/svelte/icons/minus";
 
   // `companionIndex` is compare's second photo: marked too, but never as
   // strongly as the focused one, which is what the action bar acts on.
@@ -447,8 +445,6 @@
                   <span class="label-bar" style:border-color={LABEL_COLORS[v.item.label]}></span>
                 {/if}
               </div>
-              {#if mark === "added"}<span class="gap-mark"><Plus size={10} strokeWidth={3} /></span>{/if}
-              {#if mark === "removed"}<span class="gap-mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
               <div
                 class="info-top"
                 class:has-chip={settings.filmstripShowType &&
@@ -967,7 +963,7 @@
   }
 
   /* The open burst gap dialog previews its result here: members outlined, joiners
-     marked with a plus, leavers dimmed. */
+     in full accent, leavers dimmed. */
   .cell.member:not(.focused),
   .cell.added:not(.focused) {
     outline: 2px solid var(--accent);
@@ -975,35 +971,12 @@
   }
 
   .cell.member:not(.focused) {
-    outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-
-  .cell.added {
-    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    outline-color: color-mix(in srgb, var(--accent) 45%, transparent);
   }
 
   .cell.removed .photo {
     opacity: 0.4;
     filter: grayscale(1);
-  }
-
-  .gap-mark {
-    position: absolute;
-    top: 50%;
-    left: 6px;
-    transform: translateY(-50%);
-    z-index: 2;
-    width: 16px;
-    height: 16px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--accent-fill);
-    color: #fff;
-  }
-
-  .gap-mark.gone {
-    background: var(--danger-fill);
   }
 
   /* .photo fills the cell's content box, and the img covers it. */
