@@ -15,6 +15,8 @@
   import BurstBadge from "./BurstBadge.svelte";
   import { dock, isVertical } from "../stores/dock.svelte";
   import X from "@lucide/svelte/icons/x";
+  import Timer from "@lucide/svelte/icons/timer";
+  import { shortcutHint } from "../keyboard/hints";
   import Check from "@lucide/svelte/icons/check";
   import Pin from "@lucide/svelte/icons/pin";
   import PinOff from "@lucide/svelte/icons/pin-off";
@@ -220,6 +222,22 @@
         }}
       >
         {#if settings.compareZoomSync}<Link2 size={15} />{:else}<Unlink2 size={15} />{/if}
+      </button>
+    {/if}
+    {#if session.focused}
+      {@const f = session.focused}
+      <button
+        class="back gap-btn"
+        style:top="{canSyncZoom ? 118 : 82}px"
+        title={shortcutHint("Burst gap", "burst.gap")}
+        aria-label="Burst gap"
+        onclick={(e) => {
+          session.openBurstGap(f.id);
+          // A pointer click drops the focus so arrows keep working. A key press keeps it for the dialog to restore.
+          if (e.detail !== 0) e.currentTarget.blur();
+        }}
+      >
+        <Timer size={16} />
       </button>
     {/if}
     {#if left}

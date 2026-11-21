@@ -12,6 +12,7 @@
   import X from "@lucide/svelte/icons/x";
   import Scissors from "@lucide/svelte/icons/scissors";
   import Info from "@lucide/svelte/icons/info";
+  import Timer from "@lucide/svelte/icons/timer";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
@@ -107,6 +108,18 @@
       >
         {#if view.fullscreen}<Minimize size={16} />{:else}<Maximize size={16} />{/if}
       </button>
+      <button
+        class="back gap-btn"
+        title={shortcutHint("Burst gap", "burst.gap")}
+        aria-label="Burst gap"
+        onclick={(e) => {
+          session.openBurstGap(item.id);
+          // A pointer click drops the focus so arrows keep working. A key press keeps it for the dialog to restore.
+          if (e.detail !== 0) e.currentTarget.blur();
+        }}
+      >
+        <Timer size={16} />
+      </button>
       {#if view.infoOpen}
         <MetadataPanel {item} />
       {/if}
@@ -128,7 +141,7 @@
               <span class="tagpill" style="border-color: {c}; background: {c}2e">{t.name}</span>
             {/if}
           {/each}
-          <BurstBadge id={item.id} burst={session.focusedBurst} />
+          {#if session.focusedBurst}<BurstBadge id={item.id} burst={session.focusedBurst} />{/if}
           <span class="pos">{session.focusedIndex + 1} / {session.filtered.length}</span>
         </div>
       {/if}
@@ -247,6 +260,10 @@
 
   .fullscreen-btn {
     top: 82px;
+  }
+
+  .gap-btn {
+    top: 118px;
   }
 
   .fullscreen-btn.active {
