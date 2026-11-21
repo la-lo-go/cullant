@@ -393,6 +393,7 @@
     outline-offset: -1px;
     /* Overlapped cards need a shadow to stay apart on the dialog surface. */
     box-shadow: -4px 0 8px rgb(0 0 0 / 0.28);
+    transition: box-shadow var(--dock-motion), outline-color var(--dock-motion);
   }
 
   .face img {
@@ -427,10 +428,6 @@
   .face.added {
     outline-color: color-mix(in srgb, var(--accent) 80%, transparent);
     box-shadow: -4px 0 8px rgb(0 0 0 / 0.28), 0 0 10px color-mix(in srgb, var(--accent) 22%, transparent);
-  }
-
-  .face {
-    transition: transform var(--dock-motion), box-shadow var(--dock-motion), outline-color var(--dock-motion);
   }
 
   .more {
