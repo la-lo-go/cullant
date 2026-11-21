@@ -14,8 +14,8 @@
 
 import { api, type ItemLite, type SyncFrom } from "./api";
 import { dayKey, hasGroupValue, usefulGroupDims } from "./gridGroups";
-import { runCommand } from "./keyboard/dispatcher.svelte";
-import type { CommandId } from "./keyboard/keymap";
+import { keymap, runCommand } from "./keyboard/dispatcher.svelte";
+import { formatKey, type CommandId } from "./keyboard/keymap";
 import { pruneMenu, type MenuNode } from "./menu";
 import { HAS_FILE_MANAGER } from "./platform";
 import { catalog } from "./stores/catalog.svelte";
@@ -355,7 +355,10 @@ function idsWhere(match: (i: ItemLite) => boolean): number[] {
 }
 
 function burstGapNode(fileId: number): MenuNode[] {
-  return [{ kind: "item", label: "Burst gap…", icon: Timer, run: () => session.openBurstGap(fileId) }];
+  const key = [...keymap.bindings].find(([, id]) => id === "burst.gap")?.[0];
+  return [
+    { kind: "item", label: "Burst gap…", icon: Timer, hint: key && formatKey(key), run: () => session.openBurstGap(fileId) },
+  ];
 }
 
 function selectBlock(index: number, item: ItemLite): MenuNode[] {
