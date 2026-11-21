@@ -23,8 +23,6 @@
 
   // A rescan can change the adaptive gap while the dialog is open, so the stops follow it.
   const gap = $derived(session.burstGap.seconds);
-  // Settings names the fixed value "Fixed gap"; in adaptive mode the gap comes from the shoot.
-  const gapName = $derived(session.burstGap.adaptive ? "adaptive gap" : "fixed gap");
   // The first stop is the global gap itself: it means "no override".
   const stops = $derived([gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)]);
   const label = (s: number) => (s >= 60 ? `${s / 60} min` : `${s} s`);
@@ -188,14 +186,14 @@
         bind:this={range}
         bind:value={() => index, pick}
         aria-label="Gap"
-        aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {size > 1 ? `burst of ${size} ${noun(size)}` : "no burst"}{change ? `, ${change}` : ""}"
+        aria-valuetext="{label(stops[index])},{index === 0 ? " global gap," : ""} {size > 1 ? `burst of ${size} ${noun(size)}` : "no burst"}{change ? `, ${change}` : ""}"
       />
       <div class="ticks">
         {#each stops as s, i}
           <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => {
               pick(i);
               range.focus();
-            }}>{label(s)}{#if i === 0}<small>global</small>{/if}</button>
+            }}>{label(s)}{#if i === 0}{" "}<small>global</small>{/if}</button>
         {/each}
       </div>
     </div>
