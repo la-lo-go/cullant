@@ -39,6 +39,8 @@ export type BurstMode = "fixed" | "adaptive";
 interface Shot {
   groupId: number;
   ids: number[];
+  /** The file whose frame stands for the shot: what the grid draws. */
+  primaryId: number;
   time: number;
   camera: string;
   phash: string | null;
@@ -74,6 +76,7 @@ function shotsOf(items: ItemLite[]): Shot[] {
       // The primary member speaks for the group; a JPEG sidekick scanned first
       // must not decide the pair's timestamp.
       if (item.isPrimary) {
+        existing.primaryId = item.id;
         existing.time = item.captureTime ?? item.mtime;
         existing.camera = item.camera ?? "";
         existing.phash = item.phash;
@@ -84,6 +87,7 @@ function shotsOf(items: ItemLite[]): Shot[] {
     byGroup.set(item.groupId, {
       groupId: item.groupId,
       ids: [item.id],
+      primaryId: item.id,
       time: item.captureTime ?? item.mtime,
       camera: item.camera ?? "",
       phash: item.phash,
@@ -246,7 +250,7 @@ export function overrideDelta(
   anchor: number,
   seconds: number,
 ): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, withOverride(overrides, { anchor, seconds }));
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, seconds));
 }
 
 /** The change in burst size that Reset brings: it drops every override in the
@@ -257,8 +261,67 @@ export function resetDelta(
   overrides: BurstOverride[],
   anchor: number,
 ): number {
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, null));
+}
+
+/** The list Apply saves for `anchor`: `seconds` sets its override, `null` is
+ *  Reset, which drops every override in the burst. */
+function overridesAfter(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[],
+  anchor: number,
+  seconds: number | null,
+): BurstOverride[] {
+  if (seconds !== null) return withOverride(overrides, { anchor, seconds });
   const drop = overridesInBurst(items, gapSeconds, overrides, anchor);
-  return sizeChange(items, gapSeconds, overrides, anchor, overrides.filter((o) => !drop.includes(o.anchor)));
+  return overrides.filter((o) => !drop.includes(o.anchor));
+}
+
+export interface PreviewShot {
+  groupId: number;
+  primaryId: number;
+  ids: number[];
+  state: "kept" | "added" | "removed";
+}
+
+export interface BurstPreview {
+  /** Every shot of the burst before or after, in capture order. */
+  shots: PreviewShot[];
+  /** File ids of the burst after the change; empty while it is one photo. */
+  members: Set<number>;
+  added: Set<number>;
+  removed: Set<number>;
+}
+
+/** The burst of `anchor` as it is now against as Apply would leave it with
+ *  `seconds` (`null` is Reset). Shares `applyOverrides` with `computeBursts`,
+ *  so the preview is what Apply gives. */
+export function burstPreview(
+  items: ItemLite[],
+  gapSeconds: number,
+  overrides: BurstOverride[],
+  anchor: number,
+  seconds: number | null,
+): BurstPreview {
+  const shots = shotsOf(items);
+  const runOf = (list: BurstOverride[]) =>
+    applyOverrides(runsOf(shots, gapSeconds), gapSeconds, list).find((r) => r.some((s) => s.groupId === anchor)) ?? [];
+  const was = runOf(overrides);
+  const before = new Set(was.map((s) => s.groupId));
+  const after = runOf(overridesAfter(items, gapSeconds, overrides, anchor, seconds));
+  const now = new Set(after.map((s) => s.groupId));
+  const union = new Map<number, Shot>();
+  for (const s of [...was, ...after]) union.set(s.groupId, s);
+  const out: BurstPreview = { shots: [], members: new Set(), added: new Set(), removed: new Set() };
+  for (const s of [...union.values()].sort((a, b) => a.time - b.time)) {
+    const state = !before.has(s.groupId) ? "added" : now.has(s.groupId) ? "kept" : "removed";
+    out.shots.push({ groupId: s.groupId, primaryId: s.primaryId, ids: s.ids, state });
+    const into = state === "added" ? out.added : state === "removed" ? out.removed : null;
+    for (const id of s.ids) into?.add(id);
+    if (now.has(s.groupId) && after.length >= MIN_BURST_SIZE) for (const id of s.ids) out.members.add(id);
+  }
+  return out;
 }
 
 function sizeChange(
