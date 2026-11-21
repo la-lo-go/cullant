@@ -158,7 +158,7 @@
       <div class="list">
         {#each tags.all as tag, i}
           <span class="dot" style="background: {tag.color ?? '#888'}"></span>
-          <span class="name">{i + 1}. {tag.name}{#if overrides(tag)} <small class="note">{overrides(tag)}</small>{/if}</span>
+          <span class="name">{i + 1}. {tag.name}</span>
           <select aria-label={`Scope for ${tag.name}`} value={String(tag.scope)} disabled={saving} onchange={(e) => setScope(tag, e)}>
             {#each scopeNames as s, v}
               <option value={String(v)}>{s}</option>
@@ -169,6 +169,9 @@
           </button>
           <button class="edit" title="Edit tag" aria-label={`Edit ${tag.name}`} disabled={saving} onclick={() => edit(tag)}><Pencil size={14} /></button>
           <button class="del" title="Delete tag" aria-label={`Delete ${tag.name}`} disabled={saving} onclick={() => remove(tag)}><Trash2 size={14} /></button>
+          {#if overrides(tag)}
+            <span class="note">{overrides(tag)}</span>
+          {/if}
           {#if editing === tag.id}
             <form class="edit-row" onsubmit={(e) => { e.preventDefault(); void saveEdit(); }}>
               <input aria-label="Tag name" use:focusName bind:value={editName} disabled={saving} />
@@ -224,8 +227,10 @@
     border-radius: 50%;
   }
 
+  /* Own row: inside the truncated name cell it vanished on a phone. */
   .note {
-    margin-left: 6px;
+    grid-column: 2 / -1;
+    font-size: var(--fs-xs);
     opacity: 0.6;
   }
 
