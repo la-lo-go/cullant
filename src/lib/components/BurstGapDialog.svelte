@@ -159,18 +159,19 @@
       </div>
     </div>
     <div class="fan" bind:clientWidth={fanW} role="img" aria-label={summary}>
-      <div class="lane" style="width: {origin * 2 + (slots.length - 1) * step + CARD}px; --card: {CARD}px">
+      <div class="lane" style="width: {origin * 2 + (slots.length - 1) * step + CARD}px; --card: {CARD}px; --step: {step}px">
         {#each slots as slot, i (typeof slot === "number" ? "more" : slot.groupId)}
-          <span class="slot" style="--x: {origin + i * step}px">
+          <span
+            class="slot"
+            class:from={typeof slot !== "number" && session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
+            style="--x: {origin + i * step}px"
+          >
             {#if typeof slot === "number"}
-              <span class="more" in:fly={{ y: 0, duration: ms }}>+{slot} more</span>
+              <span class="more" in:fly|global={{ y: 0, duration: ms }}>+{slot} more</span>
             {:else}
               {@const item = byId.get(slot.primaryId)}
-              <span class="card" in:fly={{ x: (i < firstKept ? -1 : 1) * 24, duration: ms, easing: cubicOut }} out:fly={{ x: 0, duration: ms }}>
-                <span
-                  class="face {slot.state}"
-                  class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
-                >
+              <span class="card" in:fly|global={{ x: (i < firstKept ? -1 : 1) * 24, duration: ms, easing: cubicOut }} out:fly|global={{ x: 0, duration: ms }}>
+                <span class="face {slot.state}">
                   {#if item}
                     <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
                   {/if}
@@ -316,7 +317,7 @@
   /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
     margin-top: 6px;
-    padding: 12px 0 8px;
+    padding: 8px 0 18px;
     overflow-x: auto;
   }
 
@@ -327,7 +328,7 @@
   }
 
   /* One shot. Each card overlaps the one before, like the deck in the grid. The slot moves,
-     the card comes and goes, the face carries the tilt: three layers, so no transform fights another. */
+     the card comes and goes, the face draws it: three layers, so no transform fights another. */
   .slot {
     position: absolute;
     top: 0;
@@ -373,9 +374,16 @@
     visibility: hidden;
   }
 
-  /* The shot the dialog was opened from, as the grid lifts its focused cell. */
-  .face.from {
-    transform: translateY(-6px);
+  /* The shot the dialog was opened from: a dot under its visible part. */
+  .slot.from::after {
+    content: "";
+    position: absolute;
+    left: calc(min(var(--step), var(--card)) / 2 - 2px);
+    top: calc(var(--card) + 6px);
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
   /* A joiner is a little brighter than the rest and wears a thin ring, with a soft halo of the same hue. */
