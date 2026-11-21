@@ -1,8 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { fade } from "svelte/transition";
-  import Plus from "@lucide/svelte/icons/plus";
-  import Minus from "@lucide/svelte/icons/minus";
   import { thumbUrl } from "../api";
   import { gridThumb } from "../thumbLoader";
   import { session } from "../stores/session.svelte";
@@ -154,8 +152,6 @@
               {#if item}
                 <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
               {/if}
-              {#if slot.state === "added"}<span class="mark"><Plus size={10} strokeWidth={3} /></span>{/if}
-              {#if slot.state === "removed"}<span class="mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
             </span>
           {/if}
         {/each}
@@ -290,13 +286,11 @@
     font-weight: 600;
   }
 
-  /* The fan scrolls inside its own box when a narrow screen cannot fit it. */
+  /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
-    margin-top: 12px;
-    padding: 16px 4px 14px;
+    margin: 4px -20px 0;
+    padding: 14px 20px 12px;
     overflow-x: auto;
-    border-radius: var(--r-md);
-    background: var(--bg-stage);
   }
 
   .lane {
@@ -346,9 +340,14 @@
     outline-offset: -3px;
   }
 
+  /* The joiners keep the house focus ring and the shots already in the burst step back. */
   .card.added {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
+  }
+
+  .lane:has(.added) .card.kept:not(.from) img {
+    opacity: 0.6;
   }
 
   /* The card stays opaque: a see-through one shows the card under it. */
@@ -359,24 +358,6 @@
   .card.removed img {
     opacity: 0.4;
     filter: grayscale(1);
-  }
-
-  /* On the left, which no later card covers. */
-  .mark {
-    position: absolute;
-    top: 4px;
-    left: 4px;
-    width: 16px;
-    height: 16px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--accent-fill);
-    color: #fff;
-  }
-
-  .mark.gone {
-    background: var(--danger-fill);
   }
 
   .more {
