@@ -159,7 +159,7 @@
     tabindex="-1"
   >
     <h2 id="burst-gap-title">Burst gap</h2>
-    <p>Group shots taken up to this far apart.</p>
+    <p>Set the gap for this burst only.</p>
     <div class="scale" style="--pct: {(index / last) * 100}%">
       <input
         type="range"
@@ -176,7 +176,7 @@
           <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => {
               pick(i);
               range.focus();
-            }}>{label(s)}</button>
+            }}>{label(s)}{#if i === 0}<small>global</small>{/if}</button>
         {/each}
       </div>
     </div>
@@ -270,7 +270,7 @@
 
   .ticks {
     position: relative;
-    height: 18px;
+    height: 28px;
     font-size: var(--fs-xs);
   }
 
@@ -337,9 +337,19 @@
     font-weight: 600;
   }
 
+  /* The first stop is the global gap, so its caption says so. */
+  .tick small {
+    display: block;
+    font-size: 10px;
+    font-weight: 400;
+    line-height: 1;
+    color: #e8e8e8;
+    opacity: 0.7;
+  }
+
   /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
-    margin-top: 6px;
+    margin-top: 2px;
     padding: 8px 0 18px;
     overflow-x: auto;
   }
