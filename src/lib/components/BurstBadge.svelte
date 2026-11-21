@@ -18,8 +18,9 @@
   aria-label={burst ? `Shot ${burst.position} of ${burst.total} in burst. Change burst gap` : "Burst gap"}
   onclick={(e) => {
     session.openBurstGap(id);
-    // A focused button would swallow the arrow keys.
-    e.currentTarget.blur();
+    // A focused button would swallow the arrow keys. A keyboard press keeps the
+    // focus so the dialog can hand it back on close.
+    if (e.detail !== 0) e.currentTarget.blur();
   }}
 >
   {#if burst}
