@@ -239,33 +239,6 @@ export function burstAnchorOf(
   return run.find((s) => overrides.some((o) => o.anchor === s.groupId))?.groupId ?? run[0].groupId;
 }
 
-/** How many photos the burst of `anchor` would gain (or lose) if its override
- *  became `seconds`, against what `overrides` give now. Shares `computeBursts`,
- *  so the preview cannot drift from what Apply does. */
-export function overrideDelta(
-  items: ItemLite[],
-  gapSeconds: number,
-  overrides: BurstOverride[],
-  anchor: number,
-  seconds: number,
-): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, seconds));
-}
-
-/** The change in burst size that Reset brings: it drops every override in the
- *  burst, not only the one of `anchor`, so it can differ from `overrideDelta`. */
-export function resetDelta(
-  items: ItemLite[],
-  gapSeconds: number,
-  overrides: BurstOverride[],
-  anchor: number,
-): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, null));
-}
-
-/** The runs under the global gap. */
-export const burstRuns = (items: ItemLite[], gapSeconds: number): Shot[][] => runsOf(shotsOf(items), gapSeconds);
-
 const runOf = (base: Shot[][], gapSeconds: number, overrides: BurstOverride[], anchor: number): Shot[] =>
   applyOverrides([...base], gapSeconds, overrides).find((r) => r.some((s) => s.groupId === anchor)) ?? [];
 
@@ -304,18 +277,6 @@ export interface BurstPreview {
 
 const shotState = (was: boolean, is: boolean): PreviewShot["state"] => (!was ? "added" : is ? "kept" : "removed");
 
-/** The burst of `anchor` as it is now against as Apply would leave it with
- *  `seconds` (`null` is Reset). */
-export function burstPreview(
-  items: ItemLite[],
-  gapSeconds: number,
-  overrides: BurstOverride[],
-  anchor: number,
-  seconds: number | null,
-): BurstPreview {
-  return burstPreviewer(items, gapSeconds, overrides, anchor)(seconds);
-}
-
 function describe(was: Shot[], after: Shot[]): BurstPreview {
   const before = new Set(was.map((s) => s.groupId));
   const now = new Set(after.map((s) => s.groupId));
@@ -332,33 +293,18 @@ function describe(was: Shot[], after: Shot[]): BurstPreview {
   return out;
 }
 
-/** `burstPreview` for many steps over the same items: the grouping and the current
- *  burst are built once, and a step only re-applies the overrides. Shares
- *  `applyOverrides` with `computeBursts` and `overridesAfter` with Apply. */
+/** The burst of `anchor` as it is now against as Apply would leave it with
+ *  `seconds` (`null` is Reset), for many steps over the same items: the grouping
+ *  and the current burst are built once, and a step only re-applies the overrides.
+ *  Shares `applyOverrides` with `computeBursts` and `applied` with `overridesAfter`. */
 export function burstPreviewer(items: ItemLite[], gapSeconds: number, overrides: BurstOverride[], anchor: number) {
-  const base = burstRuns(items, gapSeconds);
+  const base = runsOf(shotsOf(items), gapSeconds);
   const was = runOf(base, gapSeconds, overrides, anchor);
   let reset: number[] | null = null;
   return (seconds: number | null): BurstPreview => {
     if (seconds === null) reset ??= overridesInBurst(items, gapSeconds, overrides, anchor);
     return describe(was, runOf(base, gapSeconds, applied(overrides, anchor, seconds, reset ?? []), anchor));
   };
-}
-
-function sizeChange(
-  items: ItemLite[],
-  gapSeconds: number,
-  from: BurstOverride[],
-  anchor: number,
-  to: BurstOverride[],
-): number {
-  const probe = items.find((i) => i.groupId === anchor)?.id;
-  if (probe === undefined) return 0;
-  const sizeOf = (list: BurstOverride[]) => {
-    const b = computeBursts(items, gapSeconds, list);
-    return b.sizes.get(b.byFile.get(probe) ?? "") ?? 1;
-  };
-  return sizeOf(to) - sizeOf(from);
 }
 
 /** The anchors of every override that shapes the burst `anchor` shows in now.
