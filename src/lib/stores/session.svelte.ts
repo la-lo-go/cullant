@@ -365,6 +365,7 @@ class SessionStore {
     this.burstOverrides = [];
     this.burstGapDialogFor = null;
     this.burstGapPreview = null;
+    this.burstGapFrom = null;
     this.commitDone = null;
     this.commitDialogOpen = false;
     this.moveDialogOpen = false;

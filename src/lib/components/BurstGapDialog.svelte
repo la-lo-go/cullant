@@ -7,7 +7,7 @@
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
   import { modalFocus } from "../modal";
-  import { BURST_OVERRIDE_CHOICES, burstPreview, type PreviewShot } from "../bursts";
+  import { BURST_OVERRIDE_CHOICES, burstPreview, burstRuns, type PreviewShot } from "../bursts";
 
   let { anchor }: { anchor: number } = $props();
 
@@ -26,10 +26,13 @@
   let index = $state(Math.max(start, 0));
   const last = stops.length - 1;
   let range: HTMLInputElement;
+  // The catalog does not change while the dialog is open, so group it once: a step then only
+  // re-applies the overrides.
+  const base = burstRuns(catalog.items, gap);
   // Apply's own functions build this, so the fan is the burst Apply leaves. The first
   // stop applies Reset, which drops every override in the burst.
   const preview = $derived(
-    burstPreview(catalog.items, gap, session.burstOverrides, anchor, index === 0 ? null : stops[index]),
+    burstPreview(catalog.items, gap, session.burstOverrides, anchor, index === 0 ? null : stops[index], base),
   );
   const count = (state: PreviewShot["state"]) => preview.shots.filter((s) => s.state === state).length;
   const adds = $derived(count("added"));
@@ -48,7 +51,10 @@
     const { members, added, removed } = preview;
     session.burstGapPreview = { members, added, removed };
   });
-  onDestroy(() => (session.burstGapPreview = null));
+  onDestroy(() => {
+    session.burstGapPreview = null;
+    session.burstGapFrom = null;
+  });
 
   const byId = new Map(catalog.items.map((i) => [i.id, i]));
   const CARD = 88;
@@ -57,11 +63,14 @@
   // Above this the fan keeps both edges, where the change happens, and counts the middle.
   const CAP = 24;
   const EDGE = 9;
-  const slots = $derived<(PreviewShot | number)[]>(
-    preview.shots.length > CAP
-      ? [...preview.shots.slice(0, EDGE), preview.shots.length - 2 * EDGE, ...preview.shots.slice(-EDGE)]
-      : preview.shots,
-  );
+  const slots = $derived.by<(PreviewShot | number)[]>(() => {
+    const all = preview.shots;
+    if (all.length <= CAP) return all;
+    // The shot the dialog was opened from stays in view, next to the pill, when it is in the middle.
+    const from = all.findIndex((s) => session.burstGapFrom !== null && s.ids.includes(session.burstGapFrom));
+    const keep = from >= EDGE && from < all.length - EDGE ? [all[from]] : [];
+    return [...all.slice(0, EDGE), all.length - 2 * EDGE - keep.length, ...keep, ...all.slice(-EDGE)];
+  });
   let fanW = $state(0);
   const step = $derived(
     slots.length > 1 ? Math.min(MAX_STEP, Math.max(MIN_STEP, (fanW - CARD) / (slots.length - 1))) : 0,
@@ -70,7 +79,19 @@
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
-  onMount(() => (strip = document.querySelector(".filmstrip")?.getBoundingClientRect() ?? null));
+  // The strip can move while the dialog is open: a resize, a rotation or a layout change.
+  onMount(() => {
+    const el = document.querySelector(".filmstrip");
+    const measure = () => (strip = el?.getBoundingClientRect() ?? null);
+    measure();
+    const watch = new ResizeObserver(measure);
+    if (el) watch.observe(el);
+    addEventListener("resize", measure);
+    return () => {
+      watch.disconnect();
+      removeEventListener("resize", measure);
+    };
+  });
   const hole = $derived(
     strip &&
       `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${strip.left}px ${strip.top}px, ${strip.right}px ${strip.top}px, ${strip.right}px ${strip.bottom}px, ${strip.left}px ${strip.bottom}px, ${strip.left}px ${strip.top}px)`,
@@ -182,13 +203,17 @@
     box-sizing: border-box;
   }
 
-  /* The dim has a hole over the filmstrip, which shows the preview live. */
+  /* The dim has a hole over the filmstrip, which shows the preview live. The hole also lets
+     a click or a wheel turn reach the strip, which the dialog has made inert, so they do nothing. */
+  .backdrop {
+    clip-path: var(--hole, none);
+  }
+
   .backdrop::before {
     content: "";
     position: absolute;
     inset: 0;
     background: rgba(0, 0, 0, 0.55);
-    clip-path: var(--hole, none);
   }
 
   .dialog {
@@ -333,11 +358,10 @@
     visibility: hidden;
   }
 
-  /* The shot the dialog was opened from, as the grid lifts its focused cell. */
+  /* The shot the dialog was opened from, as the grid lifts its focused cell. Only the lift marks
+     it, so an added or removed shot keeps its own outline. */
   .card.from {
-    transform: translateY(-6px) rotate(var(--tilt));
-    outline: 3px solid var(--text-faint);
-    outline-offset: -3px;
+    transform: translateY(-8px) rotate(var(--tilt));
   }
 
   /* The joiners keep the house focus ring and the shots already in the burst step back. */
@@ -346,7 +370,7 @@
     outline-offset: -2px;
   }
 
-  .lane:has(.added) .card.kept:not(.from) img {
+  .lane:has(.added) .card.kept img {
     opacity: 0.6;
   }
 
