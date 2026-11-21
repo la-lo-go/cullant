@@ -230,7 +230,7 @@
   // How a cell takes part in the open burst gap preview.
   const markOf = (id: number) => {
     const p = preview ? null : session.burstGapPreview;
-    return !p ? null : p.added.has(id) ? "added" : p.removed.has(id) ? "removed" : p.members.has(id) ? "member" : null;
+    return !p ? null : p.added.has(id) ? "added" : p.members.has(id) ? "member" : null;
   };
 
   // Drag the inner edge to resize; dragging it below COLLAPSE_AT hides the strip
@@ -967,20 +967,15 @@
   }
 
   /* The open burst gap dialog previews its result here: members outlined, joiners
-     in full accent, leavers dimmed. */
+     a little stronger. A shot that leaves is not marked. */
   .cell.member:not(.focused),
   .cell.added:not(.focused) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    outline-offset: -1px;
   }
 
-  .cell.member:not(.focused) {
-    outline-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-
-  .cell.removed .photo {
-    opacity: 0.4;
-    filter: grayscale(1);
+  .cell.added:not(.focused) {
+    outline-color: color-mix(in srgb, var(--accent) 60%, transparent);
   }
 
   /* .photo fills the cell's content box, and the img covers it. */

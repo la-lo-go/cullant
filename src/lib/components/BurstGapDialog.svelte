@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { fade } from "svelte/transition";
+  import { fly } from "svelte/transition";
   import { thumbUrl } from "../api";
   import { gridThumb } from "../thumbLoader";
   import { session } from "../stores/session.svelte";
@@ -60,7 +60,8 @@
   const CAP = 24;
   const EDGE = 9;
   const slots = $derived.by<(PreviewShot | number)[]>(() => {
-    const all = preview.shots;
+    // A shot the stop removes just leaves the fan.
+    const all = preview.shots.filter((s) => s.state !== "removed");
     if (all.length <= CAP) return all;
     // The shot the dialog was opened from stays in view, next to the pill, when it is in the middle.
     const from = all.findIndex((s) => session.burstGapFrom !== null && s.ids.includes(session.burstGapFrom));
@@ -71,7 +72,11 @@
   const step = $derived(
     slots.length > 1 ? Math.min(MAX_STEP, Math.max(MIN_STEP, (fanW - CARD) / (slots.length - 1))) : 0,
   );
-  const fadeMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160;
+  // The fan is centered by an offset, not by margins, so every card slides when the count changes.
+  const origin = $derived(Math.max(0, (fanW - (slots.length - 1) * step - CARD) / 2));
+  // Joiners come in from the side they join on.
+  const firstKept = $derived(slots.findIndex((s) => typeof s !== "number" && s.state === "kept"));
+  const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
@@ -131,7 +136,7 @@
     tabindex="-1"
   >
     <h2 id="burst-gap-title">Burst gap</h2>
-    <p>Use a longer gap for this burst only. The {gapName} is {gap}&nbsp;s.</p>
+    <p>Group shots taken up to this far apart.</p>
     <div class="scale" style="--pct: {(index / last) * 100}%">
       <input
         type="range"
@@ -153,27 +158,29 @@
       </div>
     </div>
     <div class="fan" bind:clientWidth={fanW} role="img" aria-label={summary}>
-      <div class="lane" style="width: {step * (slots.length - 1) + CARD}px; --card: {CARD}px">
+      <div class="lane" style="width: {origin * 2 + (slots.length - 1) * step + CARD}px; --card: {CARD}px">
         {#each slots as slot, i (typeof slot === "number" ? "more" : slot.groupId)}
-          {#if typeof slot === "number"}
-            <span class="more" style:left="{i * step}px" in:fade={{ duration: fadeMs }}>+{slot} more</span>
-          {:else}
-            {@const item = byId.get(slot.primaryId)}
-            <span
-              class="card {slot.state}"
-              class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
-              style="left: {i * step}px; --tilt: {i % 2 ? 1.5 : -1.5}deg"
-              in:fade={{ duration: fadeMs }}
-            >
-              {#if item}
-                <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
-              {/if}
-            </span>
-          {/if}
+          <span class="slot" style="--x: {origin + i * step}px">
+            {#if typeof slot === "number"}
+              <span class="more" in:fly={{ y: 0, duration: ms }}>+{slot} more</span>
+            {:else}
+              {@const item = byId.get(slot.primaryId)}
+              <span class="card" in:fly={{ x: (i < firstKept ? -1 : 1) * 14, duration: ms }} out:fly={{ x: 0, duration: ms }}>
+                <span
+                  class="face {slot.state}"
+                  class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
+                  style="--tilt: {i % 2 ? 1.5 : -1.5}deg"
+                >
+                  {#if item}
+                    <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
+                  {/if}
+                </span>
+              </span>
+            {/if}
+          </span>
         {/each}
       </div>
     </div>
-    <p class="delta" aria-live="polite">{summary}</p>
     <div class="actions">
       <button onclick={close}>Cancel</button>
       <button class="primary" onclick={apply}>Apply</button>
@@ -308,23 +315,38 @@
 
   /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
-    margin: 4px -20px 0;
-    padding: 14px 20px 12px;
+    margin-top: 6px;
+    padding: 12px 0;
     overflow-x: auto;
   }
 
   .lane {
     position: relative;
     height: var(--card);
-    margin-inline: auto;
+    min-width: 100%;
   }
 
-  /* One shot. Each card overlaps the one before, like the deck in the grid. */
-  .card {
+  /* One shot. Each card overlaps the one before, like the deck in the grid. The slot moves,
+     the card comes and goes, the face carries the tilt: three layers, so no transform fights another. */
+  .slot {
     position: absolute;
     top: 0;
     width: var(--card);
     height: var(--card);
+    transform: translateX(var(--x));
+    transition: transform var(--dock-motion);
+  }
+
+  .card {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .face {
+    display: block;
+    width: 100%;
+    height: 100%;
     box-sizing: border-box;
     overflow: hidden;
     border-radius: var(--r-md);
@@ -332,69 +354,43 @@
     outline: 1px solid var(--border-strong);
     outline-offset: -1px;
     transform: rotate(var(--tilt));
-    transition:
-      left var(--dock-motion),
-      opacity var(--dock-motion);
   }
 
-  .card img {
+  .face img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     user-select: none;
   }
 
-  .card:global([data-thumb="pending"]),
-  .card:global([data-thumb="loading"]) {
+  .face:global([data-thumb="pending"]),
+  .face:global([data-thumb="loading"]) {
     background: var(--hover);
   }
 
-  .card img:not([src]) {
+  .face img:not([src]) {
     visibility: hidden;
   }
 
-  /* The shot the dialog was opened from, as the grid lifts its focused cell. Only the lift marks
-     it, so an added or removed shot keeps its own outline. */
-  .card.from {
+  /* The shot the dialog was opened from, as the grid lifts its focused cell. */
+  .face.from {
     transform: translateY(-8px) rotate(var(--tilt));
   }
 
-  /* The joiners keep the house focus ring and the shots already in the burst step back. */
-  .card.added {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
-  }
-
-  .lane:has(.added) .card.kept img {
-    opacity: 0.6;
-  }
-
-  /* The card stays opaque: a see-through one shows the card under it. */
-  .card.removed {
-    outline: 1px dashed var(--danger);
-  }
-
-  .card.removed img {
-    opacity: 0.4;
-    filter: grayscale(1);
+  /* A joiner gets a thin, quiet accent ring. */
+  .face.added {
+    outline-color: color-mix(in srgb, var(--accent) 60%, transparent);
   }
 
   .more {
     position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
+    top: calc(50% - 10px);
     padding: 3px 8px;
     border-radius: 999px;
     border: 1px solid var(--border-strong);
     background: var(--control);
     font-size: var(--fs-xs);
     white-space: nowrap;
-    transition: left var(--dock-motion);
-  }
-
-  .delta {
-    opacity: 1;
-    font-weight: 600;
   }
 
   .actions {

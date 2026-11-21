@@ -161,20 +161,18 @@
   }
 
   /** How a cell takes part in the open burst gap preview. A collapsed burst is one
-   *  cell, so it counts as joining or leaving only when all its frames do. */
+   *  cell, so it counts as joining only when all its frames do. */
   function gapMark(first: number, span: number) {
     const p = session.burstGapPreview;
     if (!p) return null;
     let added = 0;
-    let removed = 0;
     let member = false;
     for (let i = first; i < first + span; i++) {
       const id = session.filtered[i]?.id ?? -1;
       if (p.added.has(id)) added++;
-      if (p.removed.has(id)) removed++;
       member ||= p.members.has(id);
     }
-    return added === span ? "added" : removed === span ? "removed" : member ? "member" : null;
+    return added === span ? "added" : member ? "member" : null;
   }
 
   function fittedStyle(item: ItemLite): string {
@@ -1889,17 +1887,12 @@
   /* The open burst gap dialog previews its result here, as the filmstrip does. */
   .cell.member:not(.focused),
   .cell.added:not(.focused) {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    outline-offset: -1px;
   }
 
-  .cell.member:not(.focused) {
-    outline-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-
-  .cell.removed .frame {
-    opacity: 0.4;
-    filter: grayscale(1);
+  .cell.added:not(.focused) {
+    outline-color: color-mix(in srgb, var(--accent) 60%, transparent);
   }
 
   .cell.selected {
