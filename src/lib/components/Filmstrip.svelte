@@ -20,6 +20,8 @@
   import Play from "@lucide/svelte/icons/play";
   import Film from "@lucide/svelte/icons/film";
   import Layers from "@lucide/svelte/icons/layers";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Minus from "@lucide/svelte/icons/minus";
 
   // `companionIndex` is compare's second photo: marked too, but never as
   // strongly as the focused one, which is what the action bar acts on.
@@ -194,6 +196,41 @@
     hasCentered = true;
   });
 
+  // While the burst gap dialog is open, bring its burst into view. The focus stays where it
+  // is, so the scroll must not drive it in lock-carousel mode.
+  let previewShown = false;
+  $effect(() => {
+    const p = preview ? null : session.burstGapPreview;
+    if (!strip || viewLen === 0) return;
+    // Closing returns to the focus, but only when the preview had moved the strip.
+    const target = p ? null : previewShown ? session.focusedIndex : null;
+    if (!p) previewShown = false;
+    if (target !== null) {
+      selfScroll = true;
+      scrollMain(target * CELL, reduceMotion ? "auto" : "smooth");
+      requestAnimationFrame(() => (selfScroll = false));
+    }
+    if (!p) return;
+    let lo = -1;
+    let hi = -1;
+    items.forEach((item, i) => {
+      if (!p.members.has(item.id) && !p.removed.has(item.id)) return;
+      if (lo < 0) lo = i;
+      hi = i;
+    });
+    if (lo < 0) return;
+    previewShown = true;
+    selfScroll = true;
+    scrollMain(((lo + hi) / 2) * CELL, reduceMotion ? "auto" : "smooth");
+    requestAnimationFrame(() => (selfScroll = false));
+  });
+
+  // How a cell takes part in the open burst gap preview.
+  const markOf = (id: number) => {
+    const p = preview ? null : session.burstGapPreview;
+    return !p ? null : p.added.has(id) ? "added" : p.removed.has(id) ? "removed" : p.members.has(id) ? "member" : null;
+  };
+
   // Drag the inner edge to resize; dragging it below COLLAPSE_AT hides the strip
   // (the peek arrow at the outer edge, and the F toggle, bring it back).
   const COLLAPSE_AT = 56;
@@ -365,8 +402,9 @@
         >
           {#each visible as v (v.item.id)}
             {@const burst = session.burstPositionAt(v.index)}
+            {@const mark = markOf(v.item.id)}
             <div
-              class="cell"
+              class="cell {mark ?? ''}"
               class:focused={v.index === session.focusedIndex}
               class:companion={v.index !== session.focusedIndex && v.index === companionIndex}
               style="transform: translate{vertical ? 'Y' : 'X'}({v.offset}px); {vertical ? 'height' : 'width'}:{CELL}px"
@@ -409,6 +447,8 @@
                   <span class="label-bar" style:border-color={LABEL_COLORS[v.item.label]}></span>
                 {/if}
               </div>
+              {#if mark === "added"}<span class="gap-mark"><Plus size={10} strokeWidth={3} /></span>{/if}
+              {#if mark === "removed"}<span class="gap-mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
               <div
                 class="info-top"
                 class:has-chip={settings.filmstripShowType &&
@@ -924,6 +964,45 @@
   .cell.companion {
     outline: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: -2px;
+  }
+
+  /* The open burst gap dialog previews its result here: members outlined, joiners
+     marked with a plus, leavers dimmed. */
+  .cell.member:not(.focused),
+  .cell.added:not(.focused) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .cell.member:not(.focused) {
+    outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+
+  .cell.added {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .cell.removed .photo {
+    opacity: 0.4;
+    filter: grayscale(1);
+  }
+
+  .gap-mark {
+    position: absolute;
+    top: 11px;
+    left: 6px;
+    z-index: 2;
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: #fff;
+  }
+
+  .gap-mark.gone {
+    background: var(--danger-fill);
   }
 
   /* .photo fills the cell's content box, and the img covers it. */
