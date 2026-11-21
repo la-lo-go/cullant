@@ -117,6 +117,11 @@
     accent-color: var(--accent);
   }
 
+  .row input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
   output {
     min-width: 3ch;
     text-align: right;
