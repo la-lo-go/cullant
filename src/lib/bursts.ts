@@ -294,6 +294,8 @@ export interface BurstPreview {
   removed: Set<number>;
 }
 
+const shotState = (was: boolean, is: boolean): PreviewShot["state"] => (!was ? "added" : is ? "kept" : "removed");
+
 /** The burst of `anchor` as it is now against as Apply would leave it with
  *  `seconds` (`null` is Reset). Shares `applyOverrides` with `computeBursts`,
  *  so the preview is what Apply gives. */
@@ -315,7 +317,7 @@ export function burstPreview(
   for (const s of [...was, ...after]) union.set(s.groupId, s);
   const out: BurstPreview = { shots: [], members: new Set(), added: new Set(), removed: new Set() };
   for (const s of [...union.values()].sort((a, b) => a.time - b.time)) {
-    const state = !before.has(s.groupId) ? "added" : now.has(s.groupId) ? "kept" : "removed";
+    const state = shotState(before.has(s.groupId), now.has(s.groupId));
     out.shots.push({ groupId: s.groupId, primaryId: s.primaryId, ids: s.ids, state });
     const into = state === "added" ? out.added : state === "removed" ? out.removed : null;
     for (const id of s.ids) into?.add(id);
