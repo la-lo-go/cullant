@@ -77,15 +77,19 @@
   // Above this the fan keeps both edges, where the change happens, and counts the middle.
   const CAP = 24;
   const EDGE = 9;
+  const isFrom = (slot: PreviewShot | number) =>
+    typeof slot !== "number" && session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom);
   const slots = $derived.by<(PreviewShot | number)[]>(() => {
     // A shot the stop removes just leaves the fan.
     const all = preview.shots.filter((s) => s.state !== "removed");
     if (all.length <= CAP) return all;
     // The shot the dialog was opened from stays in view, next to the pill, when it is in the middle.
-    const from = all.findIndex((s) => session.burstGapFrom !== null && s.ids.includes(session.burstGapFrom));
+    const from = all.findIndex(isFrom);
     const keep = from >= EDGE && from < all.length - EDGE ? [all[from]] : [];
     return [...all.slice(0, EDGE), all.length - 2 * EDGE - keep.length, ...keep, ...all.slice(-EDGE)];
   });
+  // The dot under that shot, said in words.
+  const fanLabel = $derived(`${summary}${slots.some(isFrom) ? ", includes the current photo" : ""}`);
   let fanW = $state(0);
   const step = $derived(
     slots.length > 1 ? Math.min(MAX_STEP, Math.max(MIN_STEP, (fanW - CARD) / (slots.length - 1))) : 0,
@@ -180,12 +184,12 @@
         {/each}
       </div>
     </div>
-    <div class="fan" bind:clientWidth={fanW} role="img" aria-label={summary}>
+    <div class="fan" bind:clientWidth={fanW} role="img" aria-label={fanLabel}>
       <div class="lane" style="width: {origin * 2 + (slots.length - 1) * step + CARD}px; --card: {CARD}px; --step: {step}px">
         {#each slots as slot, i (typeof slot === "number" ? "more" : slot.groupId)}
           <span
             class="slot"
-            class:from={typeof slot !== "number" && session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
+            class:from={isFrom(slot)}
             style="--x: {origin + i * step}px"
           >
             {#if typeof slot === "number"}
