@@ -21,17 +21,27 @@
   };
   const dismiss = backdropDismiss(close);
 
-  const gap = session.burstGap.seconds;
+  // A rescan can change the adaptive gap while the dialog is open, so the stops follow it.
+  const gap = $derived(session.burstGap.seconds);
   // Settings names the fixed value "Fixed gap"; in adaptive mode the gap comes from the shoot.
-  const gapName = session.burstGap.adaptive ? "adaptive gap" : "fixed gap";
+  const gapName = $derived(session.burstGap.adaptive ? "adaptive gap" : "fixed gap");
   // The first stop is the global gap itself: it means "no override".
-  const stops = [gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)];
+  const stops = $derived([gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)]);
   const label = (s: number) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   const current = session.burstOverrides.find((o) => o.anchor === anchor)?.seconds ?? null;
-  const start = stops.findIndex((s) => s >= (current ?? 0));
 
-  let index = $state(Math.max(start, 0));
-  const last = stops.length - 1;
+  // The selection is in seconds, so it stays put when the stops change. Null is the first stop.
+  let chosen = $state(current);
+  const last = $derived(stops.length - 1);
+  const index = $derived.by(() => {
+    if (chosen === null) return 0;
+    const i = stops.findIndex((s) => s >= chosen!);
+    return i < 0 ? last : i;
+  });
+  const pick = (i: number) => {
+    stepping = true;
+    chosen = i === 0 ? null : stops[i];
+  };
   let range: HTMLInputElement;
   // A rescan can replace the catalog while the dialog is open, so the grouping follows it. A step
   // only re-applies the overrides. The first stop is Reset, which drops every override in the burst.
@@ -157,16 +167,14 @@
         max={last}
         step="1"
         bind:this={range}
-        bind:value={index}
-        oninput={() => (stepping = true)}
+        bind:value={() => index, pick}
         aria-label="Gap"
         aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {size > 1 ? `burst of ${size} ${noun(size)}` : "no burst"}{change ? `, ${change}` : ""}"
       />
       <div class="ticks">
         {#each stops as s, i}
           <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => {
-              stepping = true;
-              index = i;
+              pick(i);
               range.focus();
             }}>{label(s)}</button>
         {/each}
