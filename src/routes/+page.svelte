@@ -1987,11 +1987,19 @@
   }
 
   .empty-filtered .chip-x {
+    position: relative;
     padding: 3px;
     background: none;
     border: none;
     color: inherit;
     opacity: 0.7;
+  }
+
+  /* Invisible touch target: the X stays small, the tap area reaches 32 px. */
+  .empty-filtered .chip-x::before {
+    content: "";
+    position: absolute;
+    inset: -7px;
   }
 
   /* The global button:hover fill would paint a grey square on the chip. */
