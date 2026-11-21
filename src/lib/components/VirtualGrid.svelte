@@ -26,6 +26,8 @@
   import { gridThumb } from "../thumbLoader";
   import type { MenuNode } from "../menu";
   import Check from "@lucide/svelte/icons/check";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Minus from "@lucide/svelte/icons/minus";
   import X from "@lucide/svelte/icons/x";
   import Scissors from "@lucide/svelte/icons/scissors";
   import Play from "@lucide/svelte/icons/play";
@@ -158,6 +160,17 @@
       exists: !!item.thumbReady,
       onload: (w: number, h: number) => onThumbLoad(item, w, h),
     };
+  }
+
+  /** How a cell takes part in the open burst gap preview. A collapsed burst is one
+   *  cell, so it counts as joining or leaving only when all its frames do. */
+  function gapMark(first: number, span: number) {
+    const p = session.burstGapPreview;
+    if (!p) return null;
+    const ids = session.filtered.slice(first, first + span).map((i) => i.id);
+    if (ids.every((id) => p.added.has(id))) return "added";
+    if (ids.every((id) => p.removed.has(id))) return "removed";
+    return ids.some((id) => p.members.has(id)) ? "member" : null;
   }
 
   function fittedStyle(item: ItemLite): string {
@@ -1343,8 +1356,9 @@
         session.focusedIndex >= v.first &&
         session.focusedIndex < v.first + v.span &&
         session.selectedIds.size === 0}
+      {@const mark = gapMark(v.first, v.span)}
       <div
-        class="cell"
+        class="cell {mark ?? ''}"
         class:focused={isFocused}
         class:selected
         style="transform: translate({v.x + GAP / 2 + inset}px, {v.y + GAP / 2 + inset}px); width:{CELL - GAP - inset * 2}px; height:{v.h - GAP - inset * 2}px"
@@ -1352,6 +1366,8 @@
         role="button"
         tabindex="-1"
       >
+        {#if mark === "added"}<span class="gap-mark"><Plus size={10} strokeWidth={3} /></span>{/if}
+        {#if mark === "removed"}<span class="gap-mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
         <div
           class="frame"
           class:stacked
@@ -1866,6 +1882,44 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
     background: rgba(var(--accent-rgb), 0.08);
+  }
+
+  /* The open burst gap dialog previews its result here, as the filmstrip does. */
+  .cell.member:not(.focused),
+  .cell.added:not(.focused) {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .cell.member:not(.focused) {
+    outline-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+
+  .cell.added:not(.focused) {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .cell.removed .frame {
+    opacity: 0.4;
+    filter: grayscale(1);
+  }
+
+  .gap-mark {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 3;
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: #fff;
+  }
+
+  .gap-mark.gone {
+    background: var(--danger-fill);
   }
 
   .cell.selected {
