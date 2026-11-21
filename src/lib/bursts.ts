@@ -174,7 +174,8 @@ function runsOf(shots: Shot[], gapSeconds: number): Shot[][] {
 }
 
 /** A longer gap for one burst. `anchor` is the group id of the first shot of
- *  that burst under the global gap, which stays put when the burst grows. */
+ *  that burst under the global gap at save time, which stays put when the burst
+ *  grows. A larger global gap later can put it in the middle of a run. */
 export interface BurstOverride {
   anchor: number;
   seconds: number;
@@ -223,21 +224,19 @@ export function computeBursts(
 }
 
 /** The anchor to edit for the burst a file shows in now, or null when the file
- *  is unknown. A photo in no burst anchors on itself. A burst that grew over
- *  several runs offers the one that has an override, so the first stop finds it. */
+ *  is unknown. A photo in no burst anchors on itself. A burst with an override
+ *  offers that override's anchor, also when a larger global gap has put it in the
+ *  middle of a run, so the dialog opens on the saved stop. */
 export function burstAnchorOf(
   items: ItemLite[],
   gapSeconds: number,
   fileId: number,
   overrides: BurstOverride[] = [],
 ): number | null {
-  const base = runsOf(shotsOf(items), gapSeconds);
-  const shown = applyOverrides([...base], gapSeconds, overrides);
+  const shown = applyOverrides(runsOf(shotsOf(items), gapSeconds), gapSeconds, overrides);
   const run = shown.find((r) => r.some((s) => s.ids.includes(fileId)));
   if (!run) return null;
-  const members = new Set(run.map((s) => s.groupId));
-  const anchors = base.filter((r) => members.has(r[0].groupId)).map((r) => r[0].groupId);
-  return anchors.find((a) => overrides.some((o) => o.anchor === a)) ?? anchors[0] ?? null;
+  return run.find((s) => overrides.some((o) => o.anchor === s.groupId))?.groupId ?? run[0].groupId;
 }
 
 /** How many photos the burst of `anchor` would gain (or lose) if its override
