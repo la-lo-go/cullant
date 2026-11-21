@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { session } from "../stores/session.svelte";
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
@@ -13,24 +14,30 @@
   const gap = session.burstGap.seconds;
   // Settings names the fixed value "Fixed gap"; in adaptive mode the gap comes from the shoot.
   const gapName = session.burstGap.adaptive ? "adaptive gap" : "fixed gap";
-  const choices = BURST_OVERRIDE_CHOICES.filter((s) => s > gap);
+  // The first stop is the global gap itself: it means "no override".
+  const stops = [gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)];
+  const label = (s: number) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   const current = session.burstOverrides.find((o) => o.anchor === anchor)?.seconds ?? null;
-  const start = choices.findIndex((s) => s >= (current ?? 0));
+  const start = stops.findIndex((s) => s >= (current ?? 0));
 
   let index = $state(Math.max(start, 0));
-  const seconds = $derived(choices[index]);
-  const delta = $derived(
-    overrideDelta(catalog.items, gap, session.burstOverrides, anchor, seconds),
-  );
+  const last = stops.length - 1;
+  // One bursts pass per stop is costly on big shoots, so count once per catalog, not per edit.
+  const deltas = $derived.by(() => {
+    catalog.generation;
+    return untrack(() => stops.map((s) => overrideDelta(catalog.items, gap, session.burstOverrides, anchor, s)));
+  });
+  const delta = $derived(deltas[index]);
+  const count = (d: number) => (d >= 0 ? `+${d}` : `${d}`);
+  const noun = (d: number) => (Math.abs(d) === 1 ? "photo" : "photos");
+  // Thumb centers sit half a thumb in from each end, so ticks use the same inset.
+  const at = (i: number) => `calc(var(--thumb) / 2 + ${i / last} * (100% - var(--thumb)))`;
 
   async function apply() {
-    // A no-op on a photo with no override would save an entry that does nothing.
-    if (delta !== 0 || current !== null) await session.setBurstOverride(anchor, seconds);
-    close();
-  }
-
-  async function reset() {
-    await session.setBurstOverride(anchor, null);
+    // The first stop is the global gap: drop the override instead of saving one that does nothing.
+    if (index === 0) {
+      if (current !== null) await session.setBurstOverride(anchor, null);
+    } else if (delta !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
     close();
   }
 
@@ -52,18 +59,29 @@
   >
     <h2 id="burst-gap-title">Burst gap</h2>
     <p>Use a longer gap for this burst only. The {gapName} is {gap}&nbsp;s.</p>
-    <label class="row">
-      <span>Gap</span>
-      <input type="range" min="0" max={choices.length - 1} step="1" bind:value={index} />
-      <output>{seconds}&nbsp;s</output>
-    </label>
-    <p class="delta" aria-live="polite">
-      {delta === 0 ? "No change" : `${delta > 0 ? "+" : ""}${delta} ${Math.abs(delta) === 1 ? "photo" : "photos"}`}
-    </p>
+    <div class="scale" style="--pct: {(index / last) * 100}%">
+      <div class="counts" aria-hidden="true">
+        {#each stops as _, i}
+          <span class="count" class:zero={deltas[i] === 0} class:on={i === index} style:left={at(i)}>{count(deltas[i])}</span>
+        {/each}
+      </div>
+      <input
+        type="range"
+        min="0"
+        max={last}
+        step="1"
+        bind:value={index}
+        aria-label="Gap"
+        aria-valuetext="{label(stops[index])}, {delta < 0 ? "removes" : "adds"} {Math.abs(delta)} {noun(delta)}"
+      />
+      <div class="ticks">
+        {#each stops as s, i}
+          <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => (index = i)}>{label(s)}</button>
+        {/each}
+      </div>
+    </div>
+    <p class="delta" aria-live="polite">{delta === 0 ? "No change" : `${count(delta)} ${noun(delta)}`}</p>
     <div class="actions">
-      {#if current !== null}
-        <button class="reset" onclick={reset}>Reset to {gapName}</button>
-      {/if}
       <button onclick={close}>Cancel</button>
       <button class="primary" onclick={apply}>Apply</button>
     </div>
@@ -107,26 +125,84 @@
     opacity: 0.7;
   }
 
-  .row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 13px;
+  .scale {
+    --thumb: 16px;
+    margin-top: 4px;
   }
 
-  .row input {
-    flex: 1;
-    accent-color: var(--accent);
+  .counts,
+  .ticks {
+    position: relative;
+    height: 18px;
+    font-size: 11px;
   }
 
-  .row input:focus-visible {
+  .count,
+  .tick {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .count {
+    top: 0;
+    opacity: 0.8;
+  }
+
+  .count.zero {
+    opacity: 0.35;
+  }
+
+  .count.on {
+    color: var(--accent);
+    opacity: 1;
+    font-weight: 600;
+  }
+
+  .scale input {
+    display: block;
+    width: 100%;
+    height: var(--thumb);
+    margin: 2px 0;
+    background: transparent;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  .scale input::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: 2px;
+    background: linear-gradient(to right, var(--accent) var(--pct), var(--control) var(--pct));
+  }
+
+  .scale input::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: -6px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    background: var(--surface-2);
+  }
+
+  .scale input:focus-visible {
     outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline-offset: 4px;
   }
 
-  output {
-    min-width: 3ch;
-    text-align: right;
+  .tick {
+    top: 0;
+    padding: 2px 4px;
+    border: none;
+    background: none;
+    font-size: 11px;
+    opacity: 0.7;
+  }
+
+  .tick.on {
+    color: var(--accent);
+    opacity: 1;
+    font-weight: 600;
   }
 
   .delta {
@@ -139,10 +215,6 @@
     justify-content: flex-end;
     gap: 6px;
     margin-top: 10px;
-  }
-
-  .reset {
-    margin-right: auto;
   }
 
   button {
