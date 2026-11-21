@@ -146,10 +146,10 @@
   });
 
   async function apply() {
-    // The first stop is the global gap: drop the override instead of saving one that does nothing.
-    if (index === 0) {
-      if (current !== null) await session.setBurstOverride(anchor, null);
-    } else if (adds + removes !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
+    // The first stop is the global gap: drop the overrides instead of saving one that does nothing.
+    // It also resets when the preview shows a change, which an override of another shot in the burst can cause.
+    const changes = adds + removes !== 0 || current !== null;
+    if (changes) await session.setBurstOverride(anchor, index === 0 ? null : stops[index]);
     close();
   }
 
