@@ -11,7 +11,7 @@ import {
   type SyncFrom,
   type Targets,
 } from "../api";
-import { adaptiveGap, burstAnchorOf, computeBursts, overridesInBurst, parseOverrides, withOverride, type BurstOverride } from "../bursts";
+import { adaptiveGap, burstAnchorOf, computeBursts, overridesAfter, parseOverrides, type BurstOverride } from "../bursts";
 import { DATE_PRESETS, dayKey, formatDay, groupCompare, groupDim, usefulGroupDims, type GroupContext } from "../gridGroups";
 import { formatColorLabel } from "../colorLabels";
 import {
@@ -761,11 +761,7 @@ class SessionStore {
     const probe = catalog.items.find((i) => i.groupId === anchor)?.id;
     const keyOf = (list: BurstOverride[]) =>
       probe === undefined ? undefined : computeBursts(catalog.items, this.burstGap.seconds, list).byFile.get(probe);
-    const reset = seconds === null ? overridesInBurst(catalog.items, this.burstGap.seconds, this.burstOverrides, anchor) : [];
-    const next =
-      seconds === null
-        ? this.burstOverrides.filter((o) => !reset.includes(o.anchor))
-        : withOverride(this.burstOverrides, { anchor, seconds });
+    const next = overridesAfter(catalog.items, this.burstGap.seconds, this.burstOverrides, anchor, seconds);
     const was = keyOf(this.burstOverrides);
     const now = keyOf(next);
     if (!(await this.saveBurstOverrides(next))) return;

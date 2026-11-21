@@ -250,7 +250,7 @@ export function overrideDelta(
   anchor: number,
   seconds: number,
 ): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(burstRuns(items, gapSeconds), gapSeconds, overrides, anchor, seconds));
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, seconds));
 }
 
 /** The change in burst size that Reset brings: it drops every override in the
@@ -261,30 +261,30 @@ export function resetDelta(
   overrides: BurstOverride[],
   anchor: number,
 ): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(burstRuns(items, gapSeconds), gapSeconds, overrides, anchor, null));
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, null));
 }
 
-/** The runs under the global gap. Compute once and hand to `burstPreview`: a step then
- *  only re-applies the overrides. */
+/** The runs under the global gap. */
 export const burstRuns = (items: ItemLite[], gapSeconds: number): Shot[][] => runsOf(shotsOf(items), gapSeconds);
 
 const runOf = (base: Shot[][], gapSeconds: number, overrides: BurstOverride[], anchor: number): Shot[] =>
   applyOverrides([...base], gapSeconds, overrides).find((r) => r.some((s) => s.groupId === anchor)) ?? [];
 
+const applied = (overrides: BurstOverride[], anchor: number, seconds: number | null, reset: number[]) =>
+  seconds === null
+    ? overrides.filter((o) => !reset.includes(o.anchor))
+    : withOverride(overrides, { anchor, seconds });
+
 /** The list Apply saves for `anchor`: `seconds` sets its override, `null` is
- *  Reset, which drops every override in the burst. */
-function overridesAfter(
-  base: Shot[][],
+ *  Reset, which drops every override in the burst. The one rule for Apply and the preview. */
+export function overridesAfter(
+  items: ItemLite[],
   gapSeconds: number,
   overrides: BurstOverride[],
   anchor: number,
   seconds: number | null,
 ): BurstOverride[] {
-  if (seconds !== null) return withOverride(overrides, { anchor, seconds });
-  const run = runOf(base, gapSeconds, overrides, anchor);
-  const inRun = new Set(run.map((s) => s.groupId));
-  const drop = run.length < MIN_BURST_SIZE ? [anchor] : overrides.filter((o) => inRun.has(o.anchor)).map((o) => o.anchor);
-  return overrides.filter((o) => !drop.includes(o.anchor));
+  return applied(overrides, anchor, seconds, seconds === null ? overridesInBurst(items, gapSeconds, overrides, anchor) : []);
 }
 
 export interface PreviewShot {
@@ -306,19 +306,19 @@ export interface BurstPreview {
 const shotState = (was: boolean, is: boolean): PreviewShot["state"] => (!was ? "added" : is ? "kept" : "removed");
 
 /** The burst of `anchor` as it is now against as Apply would leave it with
- *  `seconds` (`null` is Reset). Shares `applyOverrides` with `computeBursts`,
- *  so the preview is what Apply gives. */
+ *  `seconds` (`null` is Reset). */
 export function burstPreview(
   items: ItemLite[],
   gapSeconds: number,
   overrides: BurstOverride[],
   anchor: number,
   seconds: number | null,
-  base: Shot[][] = burstRuns(items, gapSeconds),
 ): BurstPreview {
-  const was = runOf(base, gapSeconds, overrides, anchor);
+  return burstPreviewer(items, gapSeconds, overrides, anchor)(seconds);
+}
+
+function describe(was: Shot[], after: Shot[]): BurstPreview {
   const before = new Set(was.map((s) => s.groupId));
-  const after = runOf(base, gapSeconds, overridesAfter(base, gapSeconds, overrides, anchor, seconds), anchor);
   const now = new Set(after.map((s) => s.groupId));
   const union = new Map<number, Shot>();
   for (const s of [...was, ...after]) union.set(s.groupId, s);
@@ -331,6 +331,19 @@ export function burstPreview(
     if (now.has(s.groupId) && after.length >= MIN_BURST_SIZE) for (const id of s.ids) out.members.add(id);
   }
   return out;
+}
+
+/** `burstPreview` for many steps over the same items: the grouping and the current
+ *  burst are built once, and a step only re-applies the overrides. Shares
+ *  `applyOverrides` with `computeBursts` and `overridesAfter` with Apply. */
+export function burstPreviewer(items: ItemLite[], gapSeconds: number, overrides: BurstOverride[], anchor: number) {
+  const base = burstRuns(items, gapSeconds);
+  const was = runOf(base, gapSeconds, overrides, anchor);
+  let reset: number[] | null = null;
+  return (seconds: number | null): BurstPreview => {
+    if (seconds === null) reset ??= overridesInBurst(items, gapSeconds, overrides, anchor);
+    return describe(was, runOf(base, gapSeconds, applied(overrides, anchor, seconds, reset ?? []), anchor));
+  };
 }
 
 function sizeChange(
