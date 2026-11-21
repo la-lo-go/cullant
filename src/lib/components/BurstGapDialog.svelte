@@ -12,7 +12,13 @@
 
   let { anchor }: { anchor: number } = $props();
 
-  const close = () => (session.burstGapDialogFor = null);
+  // Cards move only on a slider step. On open they are just there, and on close they must not
+  // hold the dialog on screen: a global outro keeps the whole block until it ends.
+  let stepping = false;
+  const close = () => {
+    stepping = false;
+    session.burstGapDialogFor = null;
+  };
   const dismiss = backdropDismiss(close);
 
   const gap = session.burstGap.seconds;
@@ -78,6 +84,10 @@
   // Joiners come in from the side they join on.
   const firstKept = $derived(slots.findIndex((s) => typeof s !== "number" && s.state === "kept"));
   const ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 150;
+  // Another path can close the dialog too, so an open dialog is also part of the gate.
+  const motion = () => (stepping && session.burstGapDialogFor === anchor ? ms : 0);
+  const cardIn = (node: Element, x: number) => fly(node, { x, duration: motion(), easing: cubicOut });
+  const cardOut = (node: Element) => fly(node, { duration: motion() });
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
@@ -146,12 +156,14 @@
         step="1"
         bind:this={range}
         bind:value={index}
+        oninput={() => (stepping = true)}
         aria-label="Gap"
         aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {size > 1 ? `burst of ${size} ${noun(size)}` : "no burst"}{change ? `, ${change}` : ""}"
       />
       <div class="ticks">
         {#each stops as s, i}
           <button class="tick" class:on={i === index} style:left={at(i)} tabindex="-1" onclick={() => {
+              stepping = true;
               index = i;
               range.focus();
             }}>{label(s)}</button>
@@ -170,7 +182,7 @@
               <span class="more" in:fly|global={{ y: 0, duration: ms }}>+{slot} more</span>
             {:else}
               {@const item = byId.get(slot.primaryId)}
-              <span class="card" in:fly|global={{ x: (i < firstKept ? -1 : 1) * 24, duration: ms, easing: cubicOut }} out:fly|global={{ x: 0, duration: ms }}>
+              <span class="card" in:cardIn|global={(i < firstKept ? -1 : 1) * 24} out:cardOut|global>
                 <span class="face {slot.state}">
                   {#if item}
                     <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
