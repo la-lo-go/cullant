@@ -300,6 +300,7 @@
     background: none;
     font-size: var(--fs-xs);
     opacity: 0.7;
+    transition: opacity 0.12s, color 0.12s;
   }
 
   @media (hover: hover) {
@@ -374,14 +375,14 @@
     visibility: hidden;
   }
 
-  /* The shot the dialog was opened from: a dot under its visible part. */
+  /* The shot the dialog was opened from: a dot under its visible part. The dot is on the slot, so it slides with the card. */
   .slot.from::after {
     content: "";
     position: absolute;
-    left: calc(min(var(--step), var(--card)) / 2 - 2px);
+    left: calc(min(var(--step), var(--card)) / 2 - 2.5px);
     top: calc(var(--card) + 6px);
-    width: 4px;
-    height: 4px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: var(--accent);
   }
