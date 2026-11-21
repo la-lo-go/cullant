@@ -59,7 +59,8 @@
     session.burstGapFrom = null;
   });
 
-  const byId = new Map(catalog.items.map((i) => [i.id, i]));
+  // A rescan can add a frame or replace an item. The thumbnail URL carries the mtime, so a new file loads again.
+  const byId = $derived(new Map(catalog.items.map((i) => [i.id, i])));
   const CARD = 88;
   const MIN_STEP = 16;
   const MAX_STEP = 52;
