@@ -1,9 +1,15 @@
 <script lang="ts">
+  import { onDestroy, onMount } from "svelte";
+  import { fade } from "svelte/transition";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Minus from "@lucide/svelte/icons/minus";
+  import { thumbUrl } from "../api";
+  import { gridThumb } from "../thumbLoader";
   import { session } from "../stores/session.svelte";
   import { catalog } from "../stores/catalog.svelte";
   import { backdropDismiss } from "../backdrop";
   import { modalFocus } from "../modal";
-  import { BURST_OVERRIDE_CHOICES, overrideDelta, resetDelta } from "../bursts";
+  import { BURST_OVERRIDE_CHOICES, burstPreview, type PreviewShot } from "../bursts";
 
   let { anchor }: { anchor: number } = $props();
 
@@ -15,31 +21,76 @@
   const gapName = session.burstGap.adaptive ? "adaptive gap" : "fixed gap";
   // The first stop is the global gap itself: it means "no override".
   const stops = [gap, ...BURST_OVERRIDE_CHOICES.filter((s) => s > gap)];
-  const label = (s: number) => (s >= 60 ? `${s / 60}\u00a0min` : `${s}\u00a0s`);
+  const label = (s: number) => (s >= 60 ? `${s / 60} min` : `${s} s`);
   const current = session.burstOverrides.find((o) => o.anchor === anchor)?.seconds ?? null;
   const start = stops.findIndex((s) => s >= (current ?? 0));
 
   let index = $state(Math.max(start, 0));
   const last = stops.length - 1;
   let range: HTMLInputElement;
-  // The first stop applies Reset, which drops every override in the burst, so it counts that.
-  const deltaAt = (i: number) =>
-    i === 0
-      ? resetDelta(catalog.items, gap, session.burstOverrides, anchor)
-      : overrideDelta(catalog.items, gap, session.burstOverrides, anchor, stops[i]);
-  // One bursts pass per stop is costly on big shoots, so count once, when the dialog opens.
-  const deltas = stops.map((_, i) => deltaAt(i));
-  const delta = $derived(deltas[index]);
-  const count = (d: number) => (d >= 0 ? `+${d}` : `${d}`);
-  const noun = (d: number) => (Math.abs(d) === 1 ? "photo" : "photos");
+  // Apply's own functions build this, so the fan is the burst Apply leaves. The first
+  // stop applies Reset, which drops every override in the burst.
+  const preview = $derived(
+    burstPreview(catalog.items, gap, session.burstOverrides, anchor, index === 0 ? null : stops[index]),
+  );
+  const count = (state: PreviewShot["state"]) => preview.shots.filter((s) => s.state === state).length;
+  const adds = $derived(count("added"));
+  const removes = $derived(count("removed"));
+  const size = $derived(preview.shots.length - removes);
+  const noun = (n: number) => (n === 1 ? "photo" : "photos");
+  const change = $derived([adds && `adds ${adds}`, removes && `removes ${removes}`].filter(Boolean).join(", "));
+  const summary = $derived(
+    change ? `${size > 1 ? `Burst of ${size} ${noun(size)}` : "No burst"} · ${change}` : "No change",
+  );
   // Thumb centers sit half a thumb in from each end, so ticks use the same inset.
   const at = (i: number) => `calc(var(--thumb) / 2 + ${i / last} * (100% - var(--thumb)))`;
+
+  // The strip and the grid draw the same preview while the dialog is open.
+  $effect(() => {
+    const { members, added, removed } = preview;
+    session.burstGapPreview = { members, added, removed };
+  });
+  onDestroy(() => (session.burstGapPreview = null));
+
+  const byId = new Map(catalog.items.map((i) => [i.id, i]));
+  const CARD = 72;
+  const MIN_STEP = 16;
+  const MAX_STEP = 44;
+  // Above this the fan keeps both edges, where the change happens, and counts the middle.
+  const CAP = 24;
+  const EDGE = 9;
+  const slots = $derived<(PreviewShot | number)[]>(
+    preview.shots.length > CAP
+      ? [...preview.shots.slice(0, EDGE), preview.shots.length - 2 * EDGE, ...preview.shots.slice(-EDGE)]
+      : preview.shots,
+  );
+  let fanW = $state(0);
+  const step = $derived(
+    slots.length > 1 ? Math.min(MAX_STEP, Math.max(MIN_STEP, (fanW - CARD) / (slots.length - 1))) : 0,
+  );
+  const fadeMs = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160;
+
+  // The strip keeps showing through the dim, and the dialog stays out of its way.
+  let strip = $state<DOMRect | null>(null);
+  onMount(() => (strip = document.querySelector(".filmstrip")?.getBoundingClientRect() ?? null));
+  const hole = $derived(
+    strip &&
+      `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${strip.left}px ${strip.top}px, ${strip.right}px ${strip.top}px, ${strip.right}px ${strip.bottom}px, ${strip.left}px ${strip.bottom}px, ${strip.left}px ${strip.top}px)`,
+  );
+  // Reserve the strip's side, so the centered dialog never covers it.
+  const reserve = $derived.by(() => {
+    if (!strip) return "";
+    const flat = strip.width >= strip.height;
+    const [from, to, room] = flat ? [strip.top, strip.bottom, innerHeight] : [strip.left, strip.right, innerWidth];
+    const near = (from + to) / 2 < room / 2;
+    return `--strip-${flat ? (near ? "top" : "bottom") : near ? "left" : "right"}: ${near ? to : room - from}px`;
+  });
 
   async function apply() {
     // The first stop is the global gap: drop the override instead of saving one that does nothing.
     if (index === 0) {
       if (current !== null) await session.setBurstOverride(anchor, null);
-    } else if (deltaAt(index) !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
+    } else if (adds + removes !== 0 || current !== null) await session.setBurstOverride(anchor, stops[index]);
     close();
   }
 
@@ -49,7 +100,13 @@
   }
 </script>
 
-<div class="backdrop" {...dismiss} onkeydown={(e) => e.key === "Escape" && close()} role="presentation">
+<div
+  class="backdrop"
+  style="{hole ? `--hole: ${hole}; ` : ''}{reserve}"
+  {...dismiss}
+  onkeydown={(e) => e.key === "Escape" && close()}
+  role="presentation"
+>
   <div
     class="dialog"
     use:modalFocus
@@ -62,11 +119,6 @@
     <h2 id="burst-gap-title">Burst gap</h2>
     <p>Use a longer gap for this burst only. The {gapName} is {gap}&nbsp;s.</p>
     <div class="scale" style="--pct: {(index / last) * 100}%">
-      <div class="counts" aria-hidden="true">
-        {#each stops as _, i}
-          <span class="count" class:zero={deltas[i] === 0} class:on={i === index} style:left={at(i)}>{count(deltas[i])}</span>
-        {/each}
-      </div>
       <input
         type="range"
         min="0"
@@ -75,7 +127,7 @@
         bind:this={range}
         bind:value={index}
         aria-label="Gap"
-        aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {delta < 0 ? "removes" : "adds"} {Math.abs(delta)} {noun(delta)}"
+        aria-valuetext="{label(stops[index])},{index === 0 ? ` ${gapName},` : ""} {size > 1 ? `burst of ${size} ${noun(size)}` : "no burst"}{change ? `, ${change}` : ""}"
       />
       <div class="ticks">
         {#each stops as s, i}
@@ -86,7 +138,30 @@
         {/each}
       </div>
     </div>
-    <p class="delta">{delta === 0 ? "No change" : `${count(delta)} ${noun(delta)}`}</p>
+    <div class="fan" bind:clientWidth={fanW} role="img" aria-label={summary}>
+      <div class="lane" style="width: {step * (slots.length - 1) + CARD}px; --card: {CARD}px">
+        {#each slots as slot, i (typeof slot === "number" ? "more" : slot.groupId)}
+          {#if typeof slot === "number"}
+            <span class="more" style:left="{i * step}px" in:fade={{ duration: fadeMs }}>+{slot} more</span>
+          {:else}
+            {@const item = byId.get(slot.primaryId)}
+            <span
+              class="card {slot.state}"
+              class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
+              style="left: {i * step}px; --tilt: {i % 2 ? 1.5 : -1.5}deg"
+              in:fade={{ duration: fadeMs }}
+            >
+              {#if item}
+                <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
+              {/if}
+              {#if slot.state === "added"}<span class="mark"><Plus size={10} strokeWidth={3} /></span>{/if}
+              {#if slot.state === "removed"}<span class="mark gone"><Minus size={10} strokeWidth={3} /></span>{/if}
+            </span>
+          {/if}
+        {/each}
+      </div>
+    </div>
+    <p class="delta" aria-live="polite">{summary}</p>
     <div class="actions">
       <button onclick={close}>Cancel</button>
       <button class="primary" onclick={apply}>Apply</button>
@@ -98,25 +173,36 @@
   .backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
     display: flex;
     align-items: center;
     justify-content: center;
     z-index: 100;
-    /* The larger of the safe-area inset and the shared edge margin keeps a gutter on phones. */
-    padding: max(var(--inset-top), var(--dialog-edge-margin))
-      max(var(--inset-right), var(--dialog-edge-margin))
-      max(var(--inset-bottom), var(--dialog-edge-margin))
-      max(var(--inset-left), var(--dialog-edge-margin));
+    /* The larger of the safe-area inset and the shared edge margin keeps a gutter on phones.
+       The strip side adds the room the strip takes. */
+    padding: calc(max(var(--inset-top), var(--dialog-edge-margin)) + var(--strip-top, 0px))
+      calc(max(var(--inset-right), var(--dialog-edge-margin)) + var(--strip-right, 0px))
+      calc(max(var(--inset-bottom), var(--dialog-edge-margin)) + var(--strip-bottom, 0px))
+      calc(max(var(--inset-left), var(--dialog-edge-margin)) + var(--strip-left, 0px));
     box-sizing: border-box;
   }
 
+  /* The dim has a hole over the filmstrip, which shows the preview live. */
+  .backdrop::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    clip-path: var(--hole, none);
+  }
+
   .dialog {
+    position: relative;
     background: var(--surface-2);
     border: 1px solid var(--border-strong);
     border-radius: var(--r-lg);
     padding: 16px 20px;
-    width: 380px;
+    box-sizing: border-box;
+    width: 560px;
     max-width: 100%;
     outline: none;
   }
@@ -136,34 +222,10 @@
     margin-top: 4px;
   }
 
-  .counts,
   .ticks {
     position: relative;
     height: 18px;
     font-size: var(--fs-xs);
-  }
-
-  .count,
-  .tick {
-    position: absolute;
-    transform: translateX(-50%);
-    white-space: nowrap;
-  }
-
-  .count {
-    top: 0;
-    opacity: 0.8;
-  }
-
-  .count.zero {
-    color: var(--text-faint);
-    opacity: 1;
-  }
-
-  .count.on {
-    color: var(--accent);
-    opacity: 1;
-    font-weight: 600;
   }
 
   .scale input {
@@ -194,7 +256,7 @@
     background: var(--surface-2);
   }
 
-  /* The ring sits on the thumb: a ring on the whole row would run into the counts. */
+  /* The ring sits on the thumb: a ring on the whole row would run into the ticks. */
   .scale input:focus-visible {
     outline: none;
   }
@@ -205,6 +267,9 @@
   }
 
   .tick {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
     top: 0;
     padding: 2px 4px;
     border: none;
@@ -223,6 +288,107 @@
     color: var(--accent);
     opacity: 1;
     font-weight: 600;
+  }
+
+  /* The fan scrolls inside its own box when a narrow screen cannot fit it. */
+  .fan {
+    margin-top: 12px;
+    padding: 14px 4px 12px;
+    overflow-x: auto;
+    border-radius: var(--r-md);
+    background: var(--bg-stage);
+  }
+
+  .lane {
+    position: relative;
+    height: var(--card);
+    margin-inline: auto;
+  }
+
+  /* One shot. Each card overlaps the one before, like the deck in the grid. */
+  .card {
+    position: absolute;
+    top: 0;
+    width: var(--card);
+    height: var(--card);
+    box-sizing: border-box;
+    overflow: hidden;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    outline: 1px solid var(--border-strong);
+    outline-offset: -1px;
+    transform: rotate(var(--tilt));
+    transition:
+      left var(--dock-motion),
+      opacity var(--dock-motion);
+  }
+
+  .card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+  }
+
+  .card:global([data-thumb="pending"]),
+  .card:global([data-thumb="loading"]) {
+    background: var(--hover);
+  }
+
+  .card img:not([src]) {
+    visibility: hidden;
+  }
+
+  /* The shot the dialog was opened from, as the grid lifts its focused cell. */
+  .card.from {
+    transform: translateY(-6px) rotate(var(--tilt));
+    outline: 3px solid var(--text-faint);
+    outline-offset: -3px;
+  }
+
+  .card.added {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .card.removed {
+    opacity: 0.4;
+    outline: 1px dashed var(--danger);
+  }
+
+  .card.removed img {
+    filter: grayscale(1);
+  }
+
+  /* On the left, which no later card covers. */
+  .mark {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: #fff;
+  }
+
+  .mark.gone {
+    background: var(--danger-fill);
+  }
+
+  .more {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: var(--control);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    transition: left var(--dock-motion);
   }
 
   .delta {
