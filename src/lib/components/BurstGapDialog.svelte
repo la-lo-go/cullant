@@ -357,10 +357,9 @@
   /* The first stop is the global gap, so its caption says so. */
   .tick small {
     display: block;
-    font-size: 10px;
+    font-size: var(--fs-xs);
     font-weight: 400;
     line-height: 1;
-    color: #e8e8e8;
     opacity: 0.7;
   }
 
