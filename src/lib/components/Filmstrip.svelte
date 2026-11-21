@@ -989,8 +989,9 @@
 
   .gap-mark {
     position: absolute;
-    top: 11px;
+    top: 50%;
     left: 6px;
+    transform: translateY(-50%);
     z-index: 2;
     width: 16px;
     height: 16px;

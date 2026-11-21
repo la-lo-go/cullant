@@ -53,9 +53,9 @@
   onDestroy(() => (session.burstGapPreview = null));
 
   const byId = new Map(catalog.items.map((i) => [i.id, i]));
-  const CARD = 72;
+  const CARD = 88;
   const MIN_STEP = 16;
-  const MAX_STEP = 44;
+  const MAX_STEP = 52;
   // Above this the fan keeps both edges, where the change happens, and counts the middle.
   const CAP = 24;
   const EDGE = 9;
@@ -293,7 +293,7 @@
   /* The fan scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
     margin-top: 12px;
-    padding: 14px 4px 12px;
+    padding: 16px 4px 14px;
     overflow-x: auto;
     border-radius: var(--r-md);
     background: var(--bg-stage);
@@ -351,12 +351,13 @@
     outline-offset: -2px;
   }
 
+  /* The card stays opaque: a see-through one shows the card under it. */
   .card.removed {
-    opacity: 0.4;
     outline: 1px dashed var(--danger);
   }
 
   .card.removed img {
+    opacity: 0.4;
     filter: grayscale(1);
   }
 
