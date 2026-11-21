@@ -194,21 +194,25 @@
     hasCentered = true;
   });
 
-  // While the burst gap dialog is open, bring its burst into view. The focus stays where it
-  // is, so the scroll must not drive it in lock-carousel mode.
-  let previewShown = false;
+  // While the burst gap dialog is open, bring its burst into view. The focus stays where it is.
+  // Lock-carousel drives the focus from every scroll event, and selfScroll covers only the first,
+  // so there the strip jumps instead of gliding, as the recentre effect does.
+  let shownRange = "";
+  const glide = () => (settings.lockCarousel || reduceMotion ? "auto" : "smooth");
+  function scrollSelf(index: number) {
+    selfScroll = true;
+    scrollMain(index * CELL, glide());
+    requestAnimationFrame(() => (selfScroll = false));
+  }
   $effect(() => {
     const p = preview ? null : session.burstGapPreview;
     if (!strip || viewLen === 0) return;
-    // Closing returns to the focus, but only when the preview had moved the strip.
-    const target = p ? null : previewShown ? session.focusedIndex : null;
-    if (!p) previewShown = false;
-    if (target !== null) {
-      selfScroll = true;
-      scrollMain(target * CELL, reduceMotion ? "auto" : "smooth");
-      requestAnimationFrame(() => (selfScroll = false));
+    if (!p) {
+      // Closing returns to the focus, but only when the preview had moved the strip.
+      if (shownRange) scrollSelf(session.focusedIndex);
+      shownRange = "";
+      return;
     }
-    if (!p) return;
     let lo = -1;
     let hi = -1;
     items.forEach((item, i) => {
@@ -216,11 +220,11 @@
       if (lo < 0) lo = i;
       hi = i;
     });
-    if (lo < 0) return;
-    previewShown = true;
-    selfScroll = true;
-    scrollMain(((lo + hi) / 2) * CELL, reduceMotion ? "auto" : "smooth");
-    requestAnimationFrame(() => (selfScroll = false));
+    // A step that leaves the burst where it is needs no scroll.
+    const range = `${lo}:${hi}`;
+    if (lo < 0 || range === shownRange) return;
+    shownRange = range;
+    scrollSelf((lo + hi) / 2);
   });
 
   // How a cell takes part in the open burst gap preview.
