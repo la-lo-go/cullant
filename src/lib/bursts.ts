@@ -250,7 +250,7 @@ export function overrideDelta(
   anchor: number,
   seconds: number,
 ): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, seconds));
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(burstRuns(items, gapSeconds), gapSeconds, overrides, anchor, seconds));
 }
 
 /** The change in burst size that Reset brings: it drops every override in the
@@ -261,20 +261,29 @@ export function resetDelta(
   overrides: BurstOverride[],
   anchor: number,
 ): number {
-  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(items, gapSeconds, overrides, anchor, null));
+  return sizeChange(items, gapSeconds, overrides, anchor, overridesAfter(burstRuns(items, gapSeconds), gapSeconds, overrides, anchor, null));
 }
+
+/** The runs under the global gap. Compute once and hand to `burstPreview`: a step then
+ *  only re-applies the overrides. */
+export const burstRuns = (items: ItemLite[], gapSeconds: number): Shot[][] => runsOf(shotsOf(items), gapSeconds);
+
+const runOf = (base: Shot[][], gapSeconds: number, overrides: BurstOverride[], anchor: number): Shot[] =>
+  applyOverrides([...base], gapSeconds, overrides).find((r) => r.some((s) => s.groupId === anchor)) ?? [];
 
 /** The list Apply saves for `anchor`: `seconds` sets its override, `null` is
  *  Reset, which drops every override in the burst. */
 function overridesAfter(
-  items: ItemLite[],
+  base: Shot[][],
   gapSeconds: number,
   overrides: BurstOverride[],
   anchor: number,
   seconds: number | null,
 ): BurstOverride[] {
   if (seconds !== null) return withOverride(overrides, { anchor, seconds });
-  const drop = overridesInBurst(items, gapSeconds, overrides, anchor);
+  const run = runOf(base, gapSeconds, overrides, anchor);
+  const inRun = new Set(run.map((s) => s.groupId));
+  const drop = run.length < MIN_BURST_SIZE ? [anchor] : overrides.filter((o) => inRun.has(o.anchor)).map((o) => o.anchor);
   return overrides.filter((o) => !drop.includes(o.anchor));
 }
 
@@ -305,13 +314,11 @@ export function burstPreview(
   overrides: BurstOverride[],
   anchor: number,
   seconds: number | null,
+  base: Shot[][] = burstRuns(items, gapSeconds),
 ): BurstPreview {
-  const shots = shotsOf(items);
-  const runOf = (list: BurstOverride[]) =>
-    applyOverrides(runsOf(shots, gapSeconds), gapSeconds, list).find((r) => r.some((s) => s.groupId === anchor)) ?? [];
-  const was = runOf(overrides);
+  const was = runOf(base, gapSeconds, overrides, anchor);
   const before = new Set(was.map((s) => s.groupId));
-  const after = runOf(overridesAfter(items, gapSeconds, overrides, anchor, seconds));
+  const after = runOf(base, gapSeconds, overridesAfter(base, gapSeconds, overrides, anchor, seconds), anchor);
   const now = new Set(after.map((s) => s.groupId));
   const union = new Map<number, Shot>();
   for (const s of [...was, ...after]) union.set(s.groupId, s);
@@ -319,7 +326,7 @@ export function burstPreview(
   for (const s of [...union.values()].sort((a, b) => a.time - b.time)) {
     const state = shotState(before.has(s.groupId), now.has(s.groupId));
     out.shots.push({ groupId: s.groupId, primaryId: s.primaryId, ids: s.ids, state });
-    const into = state === "added" ? out.added : state === "removed" ? out.removed : null;
+    const into = { added: out.added, removed: out.removed, kept: null }[state];
     for (const id of s.ids) into?.add(id);
     if (now.has(s.groupId) && after.length >= MIN_BURST_SIZE) for (const id of s.ids) out.members.add(id);
   }
