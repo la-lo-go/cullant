@@ -63,6 +63,13 @@
     inset: -9px -6px;
   }
 
+  @media (hover: hover) {
+    .burst:hover {
+      opacity: 1;
+      background: var(--hover);
+    }
+  }
+
   .burst:focus-visible {
     opacity: 1;
     /* The border stays; an outside ring would double it. */
