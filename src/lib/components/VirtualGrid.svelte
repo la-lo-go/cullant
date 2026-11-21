@@ -165,10 +165,16 @@
   function gapMark(first: number, span: number) {
     const p = session.burstGapPreview;
     if (!p) return null;
-    const ids = session.filtered.slice(first, first + span).map((i) => i.id);
-    if (ids.every((id) => p.added.has(id))) return "added";
-    if (ids.every((id) => p.removed.has(id))) return "removed";
-    return ids.some((id) => p.members.has(id)) ? "member" : null;
+    let added = 0;
+    let removed = 0;
+    let member = false;
+    for (let i = first; i < first + span; i++) {
+      const id = session.filtered[i]?.id ?? -1;
+      if (p.added.has(id)) added++;
+      if (p.removed.has(id)) removed++;
+      member ||= p.members.has(id);
+    }
+    return added === span ? "added" : removed === span ? "removed" : member ? "member" : null;
   }
 
   function fittedStyle(item: ItemLite): string {
