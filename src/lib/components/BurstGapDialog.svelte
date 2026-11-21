@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { fly } from "svelte/transition";
+  import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { thumbUrl } from "../api";
   import { gridThumb } from "../thumbLoader";
@@ -88,6 +88,7 @@
   const motion = () => (stepping && session.burstGapDialogFor === anchor ? ms : 0);
   const cardIn = (node: Element, x: number) => fly(node, { x, duration: motion(), easing: cubicOut });
   const cardOut = (node: Element) => fly(node, { duration: motion() });
+  const pill = (node: Element) => fade(node, { duration: motion() });
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
@@ -179,7 +180,7 @@
             style="--x: {origin + i * step}px"
           >
             {#if typeof slot === "number"}
-              <span class="more" in:fly|global={{ y: 0, duration: ms }}>+{slot} more</span>
+              <span class="more" transition:pill|global>+{slot} more</span>
             {:else}
               {@const item = byId.get(slot.primaryId)}
               <span class="card" in:cardIn|global={(i < firstKept ? -1 : 1) * 24} out:cardOut|global>
