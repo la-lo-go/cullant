@@ -282,7 +282,7 @@
             <span style:color={left.label ? LABEL_COLORS[left.label] : null} title={left.label ? formatColorLabel(left.label) : undefined}>{left.name}.{left.ext}</span>
             {#if left.flag === 1}<span class="pick" title="Picked"><Check size={13} /></span>{/if}
             {#if left.flag === -1}<span class="reject" title="Rejected"><X size={13} /></span>{/if}
-            <BurstBadge id={left.id} burst={b} />
+            {#if b}<BurstBadge id={left.id} burst={b} />{/if}
             {#each left.tagIds as tagId (tagId)}
               {@const t = tags.byId.get(tagId)}
               {#if t}
@@ -336,7 +336,7 @@
             <span style:color={right.label ? LABEL_COLORS[right.label] : null} title={right.label ? formatColorLabel(right.label) : undefined}>{right.name}.{right.ext}</span>
             {#if right.flag === 1}<span class="pick" title="Picked"><Check size={13} /></span>{/if}
             {#if right.flag === -1}<span class="reject" title="Rejected"><X size={13} /></span>{/if}
-            <BurstBadge id={right.id} burst={b} />
+            {#if b}<BurstBadge id={right.id} burst={b} />{/if}
             {#each right.tagIds as tagId (tagId)}
               {@const t = tags.byId.get(tagId)}
               {#if t}
