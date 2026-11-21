@@ -90,11 +90,15 @@
     recording = tag.id;
   }
 
+  /** Menu titles end in an ellipsis; inside a sentence it reads as a typo. */
+  function commandName(id: string): string {
+    return (COMMANDS.find((item) => item.id === id)?.title ?? id).replace(/…$/, "");
+  }
+
   function shortcutConflict(tag: TaskTag, shortcut: string, fallback: string): string {
     const command = keymap.bindings.get(shortcut) ?? keymap.bindings.get(fallback);
     if (command) {
-      const title = COMMANDS.find((item) => item.id === command)?.title ?? command;
-      return `${formatKey(shortcut)} is used by ${title}. Choose another key.`;
+      return `${formatKey(shortcut)} is used by ${commandName(command)}. Choose another key.`;
     }
     const owner = tags.all.find((item) => item.id !== tag.id && item.shortcut === shortcut);
     return owner ? `${formatKey(shortcut)} is used by task tag "${owner.name}". Choose another key.` : "";
@@ -105,7 +109,7 @@
     const shortcut = tag.shortcut;
     const command = shortcut && (keymap.bindings.get(shortcut) ?? keymap.bindings.get(shortcut.replace("shift+", "")));
     if (!command || keymap.overrides[command] !== undefined) return "";
-    return `Overrides ${COMMANDS.find((item) => item.id === command)?.title ?? command} (${formatKey(shortcut)})`;
+    return `Overrides ${commandName(command)} (${formatKey(shortcut)})`;
   }
 
   async function onKeydown(e: KeyboardEvent) {
