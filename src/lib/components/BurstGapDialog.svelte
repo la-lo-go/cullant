@@ -102,8 +102,10 @@
   // Another path can close the dialog too, so an open dialog is also part of the gate.
   const motion = () => (stepping && session.burstGapDialogFor === anchor ? ms : 0);
   const cardIn = (node: Element, x: number) => fly(node, { x, duration: motion(), easing: cubicOut });
-  const cardOut = (node: Element) => fly(node, { duration: motion() });
-  const pill = (node: Element) => fade(node, { duration: motion() });
+  // Svelte keeps the options of an outro, or of a two-way transition, and uses them again for the
+  // next run. A function config is read fresh each run, so a close after a step is still instant.
+  const cardOut = (node: Element) => () => fly(node, { duration: motion() });
+  const pill = (node: Element) => () => fade(node, { duration: motion() });
 
   // The strip keeps showing through the dim, and the dialog stays out of its way.
   let strip = $state<DOMRect | null>(null);
