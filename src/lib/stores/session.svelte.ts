@@ -364,6 +364,7 @@ class SessionStore {
     this.recoupleDialogFor = null;
     this.burstOverrides = [];
     this.burstGapDialogFor = null;
+    this.burstGapPreview = null;
     this.commitDone = null;
     this.commitDialogOpen = false;
     this.moveDialogOpen = false;
@@ -688,9 +689,17 @@ class SessionStore {
   /** Anchor of the burst whose gap dialog is open, or null. */
   burstGapDialogFor = $state<number | null>(null);
 
+  /** The file the gap dialog was opened from: the fan marks its shot. */
+  burstGapFrom = $state<number | null>(null);
+
+  /** The burst as the open gap dialog would leave it, drawn live by the strip and
+   *  the grid. File ids; `null` while no dialog is open. */
+  burstGapPreview = $state<{ members: Set<number>; added: Set<number>; removed: Set<number> } | null>(null);
+
   /** Open the gap dialog for the burst of a photo, or for the photo itself when
    *  it is in none, so a longer gap can create a burst. */
   openBurstGap(fileId: number) {
+    this.burstGapFrom = fileId;
     this.burstGapDialogFor = burstAnchorOf(catalog.items, this.burstGap.seconds, fileId, this.burstOverrides);
   }
 
