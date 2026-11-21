@@ -794,7 +794,7 @@
     border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
     background: color-mix(in srgb, var(--surface) 55%, transparent);
     backdrop-filter: blur(6px);
-    opacity: 0.55;
+    opacity: 0.7;
     transition: opacity 0.12s, background 0.12s;
   }
 
