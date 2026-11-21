@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import { thumbUrl } from "../api";
   import { gridThumb } from "../thumbLoader";
   import { session } from "../stores/session.svelte";
@@ -165,7 +166,7 @@
               <span class="more" in:fly={{ y: 0, duration: ms }}>+{slot} more</span>
             {:else}
               {@const item = byId.get(slot.primaryId)}
-              <span class="card" in:fly={{ x: (i < firstKept ? -1 : 1) * 14, duration: ms }} out:fly={{ x: 0, duration: ms }}>
+              <span class="card" in:fly={{ x: (i < firstKept ? -1 : 1) * 24, duration: ms, easing: cubicOut }} out:fly={{ x: 0, duration: ms }}>
                 <span
                   class="face {slot.state}"
                   class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
@@ -315,8 +316,8 @@
 
   /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
-    margin-top: 6px;
-    padding: 12px 0;
+    margin-top: 4px;
+    padding: 14px 0 2px;
     overflow-x: auto;
   }
 
@@ -377,9 +378,14 @@
     transform: translateY(-8px) rotate(var(--tilt));
   }
 
-  /* A joiner gets a thin, quiet accent ring. */
+  /* A joiner is a little brighter than the rest and wears a thin ring, with a soft halo of the same hue. */
   .face.added {
-    outline-color: color-mix(in srgb, var(--accent) 60%, transparent);
+    outline-color: color-mix(in srgb, var(--accent) 80%, transparent);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+
+  .face {
+    transition: box-shadow var(--dock-motion), outline-color var(--dock-motion);
   }
 
   .more {
@@ -397,7 +403,7 @@
     display: flex;
     justify-content: flex-end;
     gap: 6px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
 
   button {
