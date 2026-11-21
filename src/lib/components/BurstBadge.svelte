@@ -14,7 +14,7 @@
   class:single={!burst}
   title={burst
     ? `Shot ${burst.position} of a burst of ${burst.total}. Change burst gap. ${shortcutHint("Previous shot", "burst.prev")}. ${shortcutHint("Next shot", "burst.next")}.`
-    : "Burst gap…"}
+    : "Burst gap"}
   aria-label={burst ? `Shot ${burst.position} of ${burst.total} in burst. Change burst gap` : "Burst gap"}
   onclick={(e) => {
     session.openBurstGap(id);
