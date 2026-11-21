@@ -170,7 +170,6 @@
                 <span
                   class="face {slot.state}"
                   class:from={session.burstGapFrom !== null && slot.ids.includes(session.burstGapFrom)}
-                  style="--tilt: {i % 2 ? 1.5 : -1.5}deg"
                 >
                   {#if item}
                     <img alt="" decoding="async" draggable="false" use:gridThumb={{ url: thumbUrl(item), id: item.id, exists: !!item.thumbReady }} />
@@ -316,8 +315,8 @@
 
   /* The fan sits on the dialog itself. It scrolls inside its own box when a narrow screen cannot fit it. */
   .fan {
-    margin-top: 4px;
-    padding: 14px 0 2px;
+    margin-top: 6px;
+    padding: 12px 0 8px;
     overflow-x: auto;
   }
 
@@ -354,7 +353,8 @@
     background: var(--surface-2);
     outline: 1px solid var(--border-strong);
     outline-offset: -1px;
-    transform: rotate(var(--tilt));
+    /* Overlapped cards need a shadow to stay apart on the dialog surface. */
+    box-shadow: -4px 0 8px rgb(0 0 0 / 0.28);
   }
 
   .face img {
@@ -375,17 +375,17 @@
 
   /* The shot the dialog was opened from, as the grid lifts its focused cell. */
   .face.from {
-    transform: translateY(-8px) rotate(var(--tilt));
+    transform: translateY(-6px);
   }
 
   /* A joiner is a little brighter than the rest and wears a thin ring, with a soft halo of the same hue. */
   .face.added {
     outline-color: color-mix(in srgb, var(--accent) 80%, transparent);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 22%, transparent);
+    box-shadow: -4px 0 8px rgb(0 0 0 / 0.28), 0 0 10px color-mix(in srgb, var(--accent) 22%, transparent);
   }
 
   .face {
-    transition: box-shadow var(--dock-motion), outline-color var(--dock-motion);
+    transition: transform var(--dock-motion), box-shadow var(--dock-motion), outline-color var(--dock-motion);
   }
 
   .more {
@@ -403,7 +403,7 @@
     display: flex;
     justify-content: flex-end;
     gap: 6px;
-    margin-top: 12px;
+    margin-top: 14px;
   }
 
   button {
