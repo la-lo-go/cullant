@@ -59,8 +59,11 @@
     align-items: center;
     justify-content: center;
     z-index: 100;
-    /* Keep the centered panel inside the safe area (system bars, cutout). */
-    padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
+    /* Keep a gutter on phones: the larger of the safe-area inset and the shared edge margin. */
+    padding: max(var(--inset-top), var(--dialog-edge-margin))
+      max(var(--inset-right), var(--dialog-edge-margin))
+      max(var(--inset-bottom), var(--dialog-edge-margin))
+      max(var(--inset-left), var(--dialog-edge-margin));
     box-sizing: border-box;
   }
 
@@ -70,7 +73,7 @@
     border-radius: var(--r-lg);
     padding: 16px 20px;
     width: 380px;
-    max-width: calc(100vw - var(--dialog-edge-margin) * 2);
+    max-width: 100%;
     outline: none;
   }
 
