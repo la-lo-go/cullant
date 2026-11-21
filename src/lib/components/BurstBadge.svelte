@@ -38,6 +38,9 @@
     border: 1px solid var(--border-strong);
     border-radius: 999px;
     padding: 1px 7px;
+    /* Same height with or without the position text. */
+    box-sizing: border-box;
+    height: 19px;
     font: inherit;
     font-size: 11px;
     font-variant-numeric: tabular-nums;
