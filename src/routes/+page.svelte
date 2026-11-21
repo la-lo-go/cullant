@@ -2002,6 +2002,11 @@
     inset: -7px;
   }
 
+  /* A positive offset would leak the ring onto the chip text. */
+  .empty-filtered .chip-x:focus-visible {
+    outline-offset: -2px;
+  }
+
   /* The global button:hover fill would paint a grey square on the chip. */
   .empty-filtered .chip-x:hover {
     background: none;
