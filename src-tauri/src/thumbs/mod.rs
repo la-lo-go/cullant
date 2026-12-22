@@ -721,11 +721,7 @@ pub(crate) fn prune_cache(db: &Arc<Db>, root: &Path) -> AppResult<usize> {
     // prune rather than deleted out from under the row about to name it.
     let started = SystemTime::now() - std::time::Duration::from_secs(2);
     let directory = root.join(".cullant/thumbs");
-    for path in [
-        root.join(".cullant"),
-        directory.clone(),
-        directory.join("pack"),
-    ] {
+    for path in [root.join(".cullant"), directory.clone()] {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(AppError::Other(
@@ -737,7 +733,11 @@ pub(crate) fn prune_cache(db: &Arc<Db>, root: &Path) -> AppResult<usize> {
             Err(error) => return Err(error.into()),
         }
     }
-    let mut removed = db.cache().prune(&referenced)?;
+    // A pack error must not stop the pruning of the loose files.
+    let mut removed = db.cache().prune(&referenced).unwrap_or_else(|error| {
+        tracing::warn!("could not prune the cache pack: {error}");
+        0
+    });
     let buckets = match std::fs::read_dir(directory) {
         Ok(buckets) => buckets,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(removed),
@@ -2341,6 +2341,19 @@ mod tests {
             ThumbKind::Thumb,
         );
         assert!(image::load_from_memory(&cache.get(&key).unwrap()).is_ok());
+    }
+
+    #[test]
+    fn an_old_cache_without_a_pack_is_pruned() {
+        let (dir, db) = media_project(&[("photo.jpg", b"x")]);
+        let orphan = dir.path().join(".cullant/thumbs/00/9_1_1_r2_t.jpg");
+        std::fs::create_dir_all(orphan.parent().unwrap()).unwrap();
+        std::fs::File::create(&orphan)
+            .unwrap()
+            .set_modified(SystemTime::now() - std::time::Duration::from_secs(60))
+            .unwrap();
+        assert_eq!(prune_cache(&db, dir.path()).unwrap(), 1);
+        assert!(!orphan.exists());
     }
 
     #[test]
