@@ -1,5 +1,5 @@
-//! The JPEG decoder of the platform. It is two to four times faster than the
-//! in-process one, which stays as the fallback for every file it does not take.
+//! The JPEG decoder of the platform. The in-process one stays as the fallback
+//! for every file it does not take.
 
 use image::DynamicImage;
 
@@ -7,6 +7,11 @@ use image::DynamicImage;
 mod android;
 #[cfg(windows)]
 pub(in crate::decode) mod wic;
+
+/// The largest pixel buffer a platform decoder allocates, as the `image` crate
+/// limits itself. A forged header must not abort the process.
+#[cfg(any(windows, target_os = "android"))]
+const MAX_PIXEL_BYTES: usize = 512 << 20;
 
 /// Decode a JPEG with a long edge of at least `min_long_edge`, or `None` when
 /// the in-process decoder must do it.
@@ -54,8 +59,8 @@ struct Photo {
 impl Photo {
     /// `None` for a file the platform decoder must not get:
     /// - CMYK, and RGB stored without the YCbCr transform: the colours differ.
-    /// - A truncated file: the platform draws the part it has and reports no
-    ///   error, so a damaged photo would look like a good one.
+    /// - A truncated file: the in-process decoder keeps the result it always had,
+    ///   with grey for the missing part.
     fn parse(bytes: &[u8]) -> Option<Photo> {
         let mut at = bytes.starts_with(&[0xff, 0xd8]).then_some(2)?;
         let mut long_edge = 0;
@@ -95,8 +100,8 @@ impl Photo {
         }
     }
 
-    /// The same image with no EXIF and no colour profile. Android applies both,
-    /// and Cullant applies the rotation itself.
+    /// The same image with no metadata segments. Android applies the EXIF
+    /// rotation, and Cullant applies it itself.
     #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
     fn without_metadata(&self, bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len());
