@@ -72,7 +72,7 @@ pub(super) fn decode(path: &Path, min_long_edge: u32) -> AppResult<(DynamicImage
     }
     .map_err(|e| AppError::Decode(format!("{}: WIC decoder: {e}", path.display())))?;
 
-    wic::first_frame(&factory, &decoder, min_long_edge)
+    wic::first_frame(&factory, &decoder, min_long_edge, usize::MAX)
         .map_err(|e| AppError::Decode(format!("{}: WIC frame: {e}", path.display())))?
         .ok_or_else(|| AppError::Decode(format!("{}: WIC empty frame", path.display())))
 }
