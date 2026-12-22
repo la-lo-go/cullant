@@ -37,6 +37,9 @@ image = "0.25.10"
 # Direct dep for its IDCT-scaled decode (decode at 1/2..1/8 resolution); the
 # image crate's zune-jpeg path has no scaled-decode API.
 jpeg-decoder = "0.3"
+# Encodes the cached JPEGs only. It never reads a user's file, because the crate
+# is young. Pinned exactly, so a new version is a decision.
+libjpeg-turbo-rs = "=0.10.2"
 fast_image_resize = { version = "6.0.0", features = ["image", "rayon"] }
 # Pinned exactly: rawler's API is explicitly not SemVer-stable.
 rawler = "=0.7.2"

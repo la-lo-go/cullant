@@ -1902,7 +1902,7 @@ fn is_tombstoned(db: &Arc<Db>, file_id: i64, kind: ThumbKind, mtime: i64) -> App
     })
 }
 
-fn scaled_dims(w: u32, h: u32, long_edge: u32) -> (u32, u32) {
+pub(crate) fn scaled_dims(w: u32, h: u32, long_edge: u32) -> (u32, u32) {
     let long = w.max(h);
     if long <= long_edge {
         return (w, h);
@@ -1968,8 +1968,10 @@ fn resize_long_edge(img: &DynamicImage, long_edge: u32) -> AppResult<Cow<'_, Dyn
     Ok(Cow::Owned(dst))
 }
 
+/// 4:4:4, because reduced chroma loses visible detail in saturated edges and
+/// saves little at these sizes.
 fn encode_jpeg(img: &DynamicImage, quality: u8) -> AppResult<Vec<u8>> {
-    use std::borrow::Cow;
+    use libjpeg_turbo_rs::{compress, PixelFormat, Subsampling};
 
     // After resize_long_edge the buffer is already RGB8 in the common path, so
     // borrow it — to_rgb8() would allocate and copy the whole image (~20 MB for
@@ -1978,12 +1980,15 @@ fn encode_jpeg(img: &DynamicImage, quality: u8) -> AppResult<Vec<u8>> {
         Some(rgb) => Cow::Borrowed(rgb),
         None => Cow::Owned(img.to_rgb8()),
     };
-    let mut out = Vec::new();
-    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
-    rgb.as_ref()
-        .write_with_encoder(encoder)
-        .map_err(|e| AppError::Decode(format!("jpeg encode: {e}")))?;
-    Ok(out)
+    compress(
+        rgb.as_raw(),
+        rgb.width() as usize,
+        rgb.height() as usize,
+        PixelFormat::Rgb,
+        quality,
+        Subsampling::S444,
+    )
+    .map_err(|e| AppError::Decode(format!("jpeg encode: {e}")))
 }
 
 #[cfg(test)]
