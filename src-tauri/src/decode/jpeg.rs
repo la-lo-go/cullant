@@ -154,4 +154,15 @@ mod tests {
     fn corrupt_bytes_error() {
         assert!(decode_scaled(&[0xff, 0xd8, 0x00, 0x01], 384, "bad.jpg").is_err());
     }
+
+    #[test]
+    fn a_forged_header_gives_an_error_and_no_huge_allocation() {
+        let mut bytes = test_jpeg(64, 48);
+        let frame = bytes.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+        // Height and width: 20000 each, or 1.2 GB of RGB.
+        for at in [frame + 5, frame + 7] {
+            bytes[at..at + 2].copy_from_slice(&20000u16.to_be_bytes());
+        }
+        assert!(decode_scaled(&bytes, u32::MAX, "forged.jpg").is_err());
+    }
 }

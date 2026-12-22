@@ -80,7 +80,10 @@ pub(super) fn decode_jpeg(bytes: &[u8], sample: u32) -> Option<DynamicImage> {
         if !ready || stride == 0 || (api.stride)(decoder.0) != stride {
             return None;
         }
-        let mut pixels = vec![0u8; stride.checked_mul(height as usize)?];
+        let len = stride
+            .checked_mul(height as usize)
+            .filter(|&len| len <= super::MAX_PIXEL_BYTES)?;
+        let mut pixels = vec![0u8; len];
         if (api.decode)(decoder.0, pixels.as_mut_ptr().cast(), stride, pixels.len()) != SUCCESS {
             return None;
         }

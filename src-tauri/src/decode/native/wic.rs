@@ -84,7 +84,10 @@ pub(in crate::decode) fn first_frame(
         let Some(stride) = width.checked_mul(3) else {
             return Ok(None);
         };
-        let Some(len) = (stride as usize).checked_mul(height as usize) else {
+        let Some(len) = (stride as usize)
+            .checked_mul(height as usize)
+            .filter(|&len| len <= super::MAX_PIXEL_BYTES)
+        else {
             return Ok(None);
         };
         let mut pixels = vec![0u8; len];
