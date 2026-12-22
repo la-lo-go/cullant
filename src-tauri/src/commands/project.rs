@@ -484,7 +484,7 @@ fn open_project_inner(
     })?;
 
     close_project_inner(state);
-    let thumbs = Arc::new(ThumbPool::start(db.clone(), store.clone(), root.clone()));
+    let thumbs = Arc::new(ThumbPool::start(db.clone(), store.clone()));
     {
         // Replacing an already-open project must stop its background generation
         // too (same reason as close_project), or two pools grind at once.
@@ -594,7 +594,7 @@ fn open_saf_project(
     })?;
 
     close_project_inner(state);
-    let thumbs = Arc::new(ThumbPool::start(db.clone(), store.clone(), base.clone()));
+    let thumbs = Arc::new(ThumbPool::start(db.clone(), store.clone()));
     {
         // Stop a previously-open project's background generation before replacing.
         let mut guard = state.project.lock().unwrap();
@@ -858,10 +858,10 @@ pub fn discard_previews(state: State<'_, AppState>) -> AppResult<usize> {
             "Cullant is still reading this project. Wait for it to finish, then try again.".into(),
         ));
     }
-    let (db, root) = {
+    let db = {
         let guard = state.project.lock().unwrap();
         let project = guard.as_ref().ok_or(AppError::NoProject)?;
-        (project.db.clone(), project.root.clone())
+        project.db.clone()
     };
 
     let paths: Vec<String> = db.call_read(|conn| {
@@ -873,10 +873,9 @@ pub fn discard_previews(state: State<'_, AppState>) -> AppResult<usize> {
 
     // Files first: a row that outlives its file is regenerated, a file that
     // outlives its row leaks until the project is deleted.
-    let thumbs_dir = root.join(".cullant").join("thumbs");
     let mut removed = 0usize;
     for rel in &paths {
-        if std::fs::remove_file(thumbs_dir.join(rel)).is_ok() {
+        if db.cache().remove(rel) {
             removed += 1;
         }
     }

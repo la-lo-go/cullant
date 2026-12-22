@@ -6,7 +6,7 @@ use tauri::{AppHandle, Manager, Runtime, UriSchemeResponder};
 use crate::commands::recent;
 use crate::error::AppResult;
 use crate::thumbs::{
-    memcache, read_cached_jpeg, resolved_cache_rel_path, CacheVersion, ThumbKind, ThumbRequest,
+    memcache, resolved_cache_rel_path, segments::CacheStore, CacheVersion, ThumbKind, ThumbRequest,
 };
 use crate::AppState;
 
@@ -236,7 +236,7 @@ fn respond_thumb<R: Runtime>(
             responder.respond(cached(bytes.as_ref().clone()));
             return;
         }
-        if let Some(bytes) = read_cached_jpeg(&cache_abs) {
+        if let Some(bytes) = db.cache().get(&cache_rel) {
             // Only grid thumbnails are worth holding: hundreds are on screen at
             // once and each is tens of kilobytes, where a preview is hundreds
             // and is looked at one at a time.
@@ -574,11 +574,7 @@ fn respond_recent_thumb<R: Runtime>(
         return;
     };
 
-    let Some(cache_abs) = crate::thumbs::cached_artifact_path(&base, &cache_rel) else {
-        responder.respond(plain(StatusCode::NOT_FOUND, "invalid cache path".into()));
-        return;
-    };
-    match read_cached_jpeg(&cache_abs) {
+    match CacheStore::new(&base).get(&cache_rel) {
         Some(bytes) => responder.respond(
             Response::builder()
                 .status(StatusCode::OK)

@@ -1,7 +1,8 @@
 import { mkdir, readFile, rename, unlink, utimes, writeFile } from "node:fs/promises";
-import { resolve, relative, isAbsolute, join } from "node:path";
+import { resolve, join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
+import { readCached, removeCached, writeLoose } from "./photo-cache.mjs";
 
 const fixture = resolve(".playwright-mcp/preview-cache-project");
 const output = resolve(process.argv.find(arg => arg.startsWith("--output="))?.slice(9) ?? ".playwright-mcp/preview-cache");
@@ -98,11 +99,15 @@ async function waitFor(expression, timeout = 45000) {
   throw new Error(`Timed out: ${expression}`);
 }
 function assert(condition, message) { if (!condition) throw new Error(message); }
-function cachePath(path) {
-  const root = join(fixture, ".cullant", "thumbs"), target = resolve(root, path);
-  const rel = relative(root, target);
-  assert(rel && !rel.startsWith("..") && !isAbsolute(rel), "Cache path leaves the disposable project");
-  return target;
+const cache = join(fixture, ".cullant", "thumbs");
+const cached = path => readCached(cache, path);
+const drop = path => removeCached(cache, path);
+// The app holds the pack index in memory. Only a loose file can disappear while it runs.
+async function loosen(path) {
+  const bytes = await cached(path);
+  await evaluate("pc.catalog.close()");
+  await writeLoose(cache, path, bytes);
+  await reopen(); await warm();
 }
 function rows() {
   const db = new DatabaseSync(join(fixture, ".cullant", "cullant.db"), { readOnly: true });
@@ -130,7 +135,7 @@ async function warm() {
   await waitFor(`pc.catalog.previewReady.size === ${count}`);
   const previews = rows().filter(row => row.kind === 1 && !row.failed);
   assert(previews.length === count, "Import did not store every preview row");
-  for (const row of previews) assert((await readFile(cachePath(row.path))).length > 100, `Preview ${row.id} has no cached bytes`);
+  for (const row of previews) assert((await cached(row.path))?.length > 100, `Preview ${row.id} has no cached bytes`);
   return previews;
 }
 async function reopen() {
@@ -174,14 +179,14 @@ try {
   await evaluate("pc.settings.setPreviewQuality(2560);pc.api.setPreviewQuality(2560)");
   await evaluate("pc.settings.setRememberSession(false); pc.settings.setProgressiveLoupe(true); pc.settings.collapseBursts=false; pc.session.clearFilters(); pc.view.mode='grid'");
   const existing=rows().filter(row=>row.kind===1 && !row.failed);
-  if (rows().some(row=>row.kind===1 && row.failed) || (await Promise.all(existing.map(row=>readFile(cachePath(row.path)).catch(()=>null)))).some(bytes=>!bytes?.length)) await rebuild();
+  if (rows().some(row=>row.kind===1 && row.failed) || (await Promise.all(existing.map(row=>cached(row.path)))).some(bytes=>!bytes?.length)) await rebuild();
   let previews = await warm();
   await screenshot("import-complete");
   if (legacyOnly || !baseline && !extraOnly) {
     await check("A valid source with an old failure row recovers once when reopening", async () => {
       const row=previews[0];
       await evaluate("pc.catalog.close()");
-      await unlink(cachePath(row.path));
+      await drop(row.path);
       const db=new DatabaseSync(join(fixture,'.cullant','cullant.db'));
       try {
         db.prepare('UPDATE thumbnails SET failed=1 WHERE file_id=? AND kind=1').run(row.id);
@@ -192,7 +197,7 @@ try {
         const repaired=rows().find(value=>value.id===row.id && value.kind===1);
         observations.push({case:'legacy-failure-recovery',row:repaired,state:await state()});
         assert(repaired && !repaired.failed,'Historical failure row blocks a valid source preview');
-        assert((await readFile(cachePath(repaired.path)).catch(()=>null))?.length>1000,'Historical preview failure was not regenerated');
+        assert((await cached(repaired.path))?.length>1000,'Historical preview failure was not regenerated');
       } finally { await rebuild(); }
     });
     previews=await warm();
@@ -220,7 +225,7 @@ try {
   });
   await check("Reopen repairs lost preview files and shows thumbnail spinners", async () => {
     await evaluate("pc.view.mode='grid'; pc.catalog.close()");
-    for (const row of previews) await unlink(cachePath(row.path));
+    for (const row of previews) await drop(row.path);
     await evaluate(`pc.previewEvents=[];pc.expectPreviewPass=true;pc.trace=[]; pc.traceObserver=new MutationObserver(()=>{const snapshot={at:performance.now(),ready:pc.catalog.previewReady.size,spinners:document.querySelectorAll('.cell .preview-spin').length,progress:{...pc.catalog.previewProgress}}; if(snapshot.spinners || snapshot.progress.total) pc.trace.push(snapshot);}); pc.traceObserver.observe(document.body,{subtree:true,childList:true,attributes:true}); pc.catalog.open(${JSON.stringify(fixture)})`);
     await waitFor("pc.previewEvents.some(event=>event.done>=event.total)");
     await waitFor(`pc.catalog.items.length === ${count} && !pc.catalog.ingesting && !pc.session.restoring`);
@@ -229,7 +234,7 @@ try {
     observations.push({case:"lost-preview-reopen",trace,state:await state()});
     const missing=[];
     for (const row of rows().filter(row=>row.kind===1 && !row.failed)) {
-      if (!(await readFile(cachePath(row.path)).catch(()=>null))?.length) missing.push(row.id);
+      if (!(await cached(row.path))?.length) missing.push(row.id);
     }
     assert(missing.length===0, `Reopen claims readiness but ${missing.length} preview files are absent: ${missing.join(',')}`);
     assert((await evaluate("pc.api.previewReadyIds()")).length===count, "Repaired preview readiness is incomplete");
@@ -241,13 +246,13 @@ try {
     if (results.some(result=>result.status==='FAIL')) previews=await rebuild();
     await check("Reopen repairs empty, truncated, and damaged JPEG cache files", async () => {
       await evaluate("pc.catalog.close()");
-      const selected=previews.slice(0,3), bytes=await readFile(cachePath(selected[2].path));
-      await writeFile(cachePath(selected[0].path),Buffer.alloc(0));
-      await writeFile(cachePath(selected[1].path),Buffer.from([0xff,0xd8,0xff,0xd9]));
-      await writeFile(cachePath(selected[2].path),Buffer.concat([bytes.subarray(0,40),Buffer.alloc(200,0x42),Buffer.from([0xff,0xd9])]));
+      const selected=previews.slice(0,3), bytes=await cached(selected[2].path);
+      await writeLoose(cache,selected[0].path,Buffer.alloc(0));
+      await writeLoose(cache,selected[1].path,Buffer.from([0xff,0xd8,0xff,0xd9]));
+      await writeLoose(cache,selected[2].path,Buffer.concat([bytes.subarray(0,40),Buffer.alloc(200,0x42),Buffer.from([0xff,0xd9])]));
       await reopen(); await warm();
       const repaired=rows().filter(row=>row.kind===1 && selected.some(item=>item.id===row.id));
-      for(const row of repaired) assert((await readFile(cachePath(row.path))).length>1000,`Corrupt preview ${row.id} survives reopening`);
+      for(const row of repaired) assert((await cached(row.path))?.length>1000,`Corrupt preview ${row.id} survives reopening`);
       const decoded=await evaluate(`Promise.all(pc.catalog.items.slice(0,3).map(item=>new Promise(resolve=>{const img=new Image();img.onload=()=>resolve({id:item.id,width:img.naturalWidth});img.onerror=()=>resolve({id:item.id,width:0});img.src=pc.previewUrl(item)+'&test=corruption-'+Date.now();})))`);
       observations.push({case:"corrupt-cache",decoded});
       assert(decoded.every(item=>item.width>384),"Repaired preview cannot be decoded at loupe resolution");
@@ -255,7 +260,8 @@ try {
     if (results.at(-1).status==='FAIL') previews=await rebuild();
     await check("A ready-id refresh removes a preview that disappears mid-session", async () => {
       const row=rows().find(row=>row.kind===1 && !row.failed);
-      await unlink(cachePath(row.path));
+      await loosen(row.path);
+      await drop(row.path);
       await evaluate("pc.catalog.refreshPreviewReady()");
       const ready=await evaluate(`pc.catalog.previewReady.has(${row.id})`);
       observations.push({case:"mid-session-loss",id:row.id,state:await state()});
@@ -340,7 +346,8 @@ try {
     await check("A temporary source read failure does not block later preview repair", async () => {
       previews=await warm();
       const row=previews.at(-1), source=join(fixture,'photo-032.png'), absent=source+'.absent';
-      await unlink(cachePath(row.path));
+      await loosen(row.path);
+      await drop(row.path);
       await rename(source,absent);
       try {
         const loaded=await evaluate(`new Promise(resolve=>{const item=pc.catalog.items.find(item=>item.id===${row.id}),img=new Image();img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=pc.previewUrl(item)+'&test=source-absent-'+Date.now();})`);
@@ -353,7 +360,7 @@ try {
       const current=rows().find(value=>value.kind===1 && value.id===row.id);
       observations.push({case:"transient-source-failure",row:current,state:await state()});
       assert(current && !current.failed,"A temporary source read failure leaves a failure tombstone");
-      assert((await readFile(cachePath(current.path)).catch(()=>null))?.length>1000,"Restored source does not regenerate its missing preview");
+      assert((await cached(current.path))?.length>1000,"Restored source does not regenerate its missing preview");
     });
     }
   }
@@ -364,7 +371,7 @@ try {
       const db=new DatabaseSync(join(fixture,'.cullant','cullant.db'));
       try { db.exec('PRAGMA foreign_keys=ON');db.prepare("DELETE FROM files WHERE rel_path='photo-001.cr3' AND status<>0").run(); }
       finally { db.close(); }
-      await unlink(cachePath(previews.find(row=>row.id===1).path));
+      await drop(previews.find(row=>row.id===1).path);
       await writeFile(raw,Buffer.from('raw')); await utimes(raw,1700000000,1700000000);
       try {
         await evaluate(`pc.previewEvents=[];pc.catalog.open(${JSON.stringify(fixture)})`);

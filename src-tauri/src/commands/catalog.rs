@@ -130,10 +130,10 @@ pub fn media_counts(state: State<'_, AppState>) -> AppResult<MediaCounts> {
 /// the background preview pass progresses.
 #[tauri::command(async)]
 pub fn preview_ready_ids(state: State<'_, AppState>) -> AppResult<Vec<i64>> {
-    let (db, root) = {
+    let db = {
         let guard = state.project.lock().unwrap();
         let project = guard.as_ref().ok_or(crate::error::AppError::NoProject)?;
-        (project.db.clone(), project.root.clone())
+        project.db.clone()
     };
     let candidates = db.call_read(|conn| {
         let mut stmt = conn.prepare(&format!(
@@ -164,7 +164,7 @@ pub fn preview_ready_ids(state: State<'_, AppState>) -> AppResult<Vec<i64>> {
         .into_iter()
         .filter(|(id, path, version, source)| {
             crate::thumbs::cached_row_ready(
-                &root,
+                db.cache(),
                 path,
                 *id,
                 *version,
@@ -186,16 +186,16 @@ pub fn query_items(
     desc: Option<bool>,
     state: State<'_, AppState>,
 ) -> AppResult<Vec<ItemLite>> {
-    let (db, root) = {
+    let db = {
         let guard = state.project.lock().unwrap();
         let project = guard.as_ref().ok_or(crate::error::AppError::NoProject)?;
-        (project.db.clone(), project.root.clone())
+        project.db.clone()
     };
 
     let sort = sort.unwrap_or_default();
     let media = media.unwrap_or_default();
     let desc = desc.unwrap_or(false);
-    db.call_read(move |conn| {
+    db.call_read(|conn| {
         let kind_filter = match media {
             MediaTab::Photos => "kind IN (0, 1)",
             MediaTab::Videos => "kind = 2",
@@ -253,7 +253,7 @@ pub fn query_items(
             let source_version = crate::thumbs::source_version(&r.get::<_, String>(28)?);
             let thumb_ready = r.get::<_, Option<String>>(26)?.is_some_and(|path| {
                 crate::thumbs::cached_row_ready(
-                    &root,
+                    db.cache(),
                     &path,
                     id,
                     crate::thumbs::CacheVersion {

@@ -11,6 +11,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use crate::error::{AppError, AppResult};
+use crate::thumbs::segments::CacheStore;
 
 type Job = Box<dyn FnOnce(&mut Connection) + Send>;
 
@@ -39,6 +40,7 @@ pub struct Db {
     readers: ReaderPool,
     path: PathBuf,
     generation: u64,
+    cache: CacheStore,
     writer: Option<thread::JoinHandle<()>>,
 }
 
@@ -55,6 +57,8 @@ impl Drop for Db {
         self.tx = mpsc::channel().0;
         let _ = writer.join();
         self.readers.conns.lock().unwrap().clear();
+        // Before the path leaves `OPEN`: callers then delete `.cullant`.
+        self.cache.close();
         let mut open = OPEN.lock().unwrap();
         if let Some(count) = open.get_mut(&self.path) {
             *count -= 1;
@@ -197,6 +201,7 @@ impl Db {
             readers,
             path,
             generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
+            cache: CacheStore::new(project_root),
             writer: Some(writer),
         })
     }
@@ -256,6 +261,11 @@ impl Db {
             thread::sleep(Duration::from_millis(50));
         }
         true
+    }
+
+    /// The generated JPEGs of this project.
+    pub fn cache(&self) -> &CacheStore {
+        &self.cache
     }
 
     pub fn path(&self) -> &Path {

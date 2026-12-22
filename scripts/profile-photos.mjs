@@ -1,10 +1,11 @@
 // E2E measurement of a new root project. Source files are never changed.
 // Failure modes: wrong root, existing project deletion, missing output, hidden
 // decoder errors, navigation stalls, and cache hits mistaken for generation.
-import { readFile, writeFile, mkdir, unlink, stat } from "node:fs/promises";
-import { resolve, join, relative, isAbsolute } from "node:path";
+import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
+import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
+import { readCached, removeCached } from "./photo-cache.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).map(a => a.replace(/^--/, "").split("=")));
 const root = resolve(args.root ?? "D:/");
@@ -33,10 +34,7 @@ if (args.prepare === "reset") {
     assert.equal(resolve(state.root_path), root);
     const cache = resolve(root, ".cullant", "thumbs");
     for (const row of db.prepare("SELECT cache_path FROM thumbnails WHERE kind IN (0,1)").all()) {
-      if (!row.cache_path) continue;
-      const target = resolve(cache, row.cache_path), rel = relative(cache, target);
-      assert(rel && !rel.startsWith("..") && !isAbsolute(rel), "Cache path escaped root");
-      await unlink(target).catch(e => { if (e.code !== "ENOENT") throw e; });
+      if (row.cache_path) await removeCached(cache, row.cache_path);
     }
     db.exec("DELETE FROM thumbnails WHERE kind IN (0,1)");
   } finally { db.close(); }
@@ -133,7 +131,7 @@ try {
 assert(artifacts.some(r => r.kind === 1), "No previews");
 assert(artifacts.every(r => !r.failed), "A photo failed to render");
 for (const row of artifacts) {
-  assert((await stat(join(root, ".cullant", "thumbs", row.cache_path))).size > 0);
+  assert((await readCached(join(root, ".cullant", "thumbs"), row.cache_path))?.length > 0);
   assert(Math.max(row.width, row.height) <= (row.kind === 0 ? 384 : edge));
 }
 const result = { run, edge, start, elapsedMs, firstGridMs, navigation, events, counts, artifacts, status: "PASS" };
