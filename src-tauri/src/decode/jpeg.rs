@@ -10,12 +10,18 @@ use crate::error::{AppError, AppResult};
 /// proper band-limited resample — so a scaled decode followed by a convolution
 /// resize to the exact target is visually equivalent to a full decode + resize.
 ///
+/// The platform's own decoder goes first where there is one; see
+/// [`super::native`]. The rest of this function serves what it does not take.
+///
 /// Falls back to a full decode via the image crate (zune-jpeg) whenever the
 /// scaled path can't help or can't be trusted: images too small for even a 1/2
 /// factor (zune is faster at scale 1), exotic pixel formats (CMYK, 16-bit),
 /// any decode error, or a result that somehow undershoots the target.
 pub fn decode_scaled(bytes: &[u8], min_long_edge: u32, name: &str) -> AppResult<DynamicImage> {
     let _profile = crate::photo_profile::span("jpeg_decode");
+    if let Some(image) = super::native::decode_jpeg(bytes, min_long_edge) {
+        return Ok(image);
+    }
     match try_scaled(bytes, min_long_edge) {
         Ok(Some(img)) => return Ok(img),
         Ok(None) => {}
@@ -110,11 +116,16 @@ mod tests {
     fn scaled_decode_engages_and_matches_full_decode() {
         let bytes = test_jpeg(4000, 3000);
 
-        let scaled = decode_scaled(&bytes, 384, "test.jpg").unwrap();
+        let in_process = try_scaled(&bytes, 384).unwrap().unwrap();
+        assert_matches_full_decode(&bytes, in_process);
+        assert_matches_full_decode(&bytes, decode_scaled(&bytes, 384, "test.jpg").unwrap());
+    }
+
+    fn assert_matches_full_decode(bytes: &[u8], scaled: DynamicImage) {
         assert!(scaled.width() < 4000, "expected a reduced decode");
         assert!(scaled.width().max(scaled.height()) >= 384);
 
-        let full = image::load_from_memory(&bytes).unwrap();
+        let full = image::load_from_memory(bytes).unwrap();
 
         let a = scaled.resize_exact(384, 288, image::imageops::FilterType::Triangle);
         let b = full.resize_exact(384, 288, image::imageops::FilterType::Triangle);
@@ -134,8 +145,9 @@ mod tests {
     #[test]
     fn small_images_take_the_full_path() {
         let bytes = test_jpeg(600, 400);
+        assert!(try_scaled(&bytes, 384).unwrap().is_none());
         let img = decode_scaled(&bytes, 384, "small.jpg").unwrap();
-        assert_eq!((img.width(), img.height()), (600, 400));
+        assert!(img.width().max(img.height()) >= 384);
     }
 
     #[test]
