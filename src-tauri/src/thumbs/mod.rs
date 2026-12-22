@@ -317,9 +317,11 @@ impl ThumbPool {
     /// by the size of the pass — but not from coalescing, so a file the user has
     /// already looked at is not decoded a second time here.
     pub fn enqueue_background_batch(&self, requests: Vec<ThumbRequest>) {
+        let keys = self.request_keys(&requests);
         let requests: Vec<_> = requests
             .into_iter()
-            .filter_map(|request| match self.request_key(&request) {
+            .zip(keys)
+            .filter_map(|(request, key)| match key {
                 Ok(key) => Some((request, key)),
                 Err(error) => {
                     (request.respond)(Err(error));
@@ -335,21 +337,31 @@ impl ThumbPool {
             }
             return;
         };
+        // Each queued key, by its position in `interactive` then `background`.
+        // The positions stay correct because this loop only appends.
+        let mut queued: HashMap<WorkKey, usize> = q
+            .interactive
+            .iter()
+            .chain(&q.background)
+            .enumerate()
+            .map(|(i, p)| (p.key, i))
+            .collect();
+        let interactive = q.interactive.len();
         for (request, key) in requests {
             if let Some(waiters) = q.in_flight.get_mut(&key) {
                 waiters.push(request.respond);
                 continue;
             }
-            if let Some(p) = q
-                .interactive
-                .iter_mut()
-                .chain(q.background.iter_mut())
-                .find(|p| p.key == key)
-            {
+            if let Some(&i) = queued.get(&key) {
+                let p = match i.checked_sub(interactive) {
+                    Some(i) => &mut q.background[i],
+                    None => &mut q.interactive[i],
+                };
                 p.responders.push(request.respond);
                 p.needs_row = true;
                 continue;
             }
+            queued.insert(key, interactive + q.background.len());
             q.background.push_back(Pending {
                 queued_at: crate::photo_profile::start(),
                 key,
@@ -366,30 +378,27 @@ impl ThumbPool {
     }
 
     fn request_key(&self, request: &ThumbRequest) -> AppResult<WorkKey> {
-        let db = self
-            .db
-            .lock()
-            .unwrap()
-            .clone()
-            .ok_or_else(|| AppError::Other("thumb pool shut down".into()))?;
-        let version = match request.known_version {
-            Some(version) => version,
-            None => {
-                let (_, _, mtime, orientation) = file_row(&db, request.file_id)?;
-                CacheVersion {
-                    mtime,
-                    orientation: orientation.unwrap_or(1),
-                }
-            }
+        self.request_keys(std::slice::from_ref(request)).remove(0)
+    }
+
+    /// The key of each request, in order, all read on one pooled connection.
+    fn request_keys(&self, requests: &[ThumbRequest]) -> Vec<AppResult<WorkKey>> {
+        let Some(db) = self.db.lock().unwrap().clone() else {
+            return requests
+                .iter()
+                .map(|_| Err(AppError::Other("thumb pool shut down".into())))
+                .collect();
         };
-        let source = source_version_for(&db, request.file_id, request.kind)?;
-        Ok((
-            request.file_id,
-            request.kind as u8,
-            Some(version),
-            source,
-            preview_long_edge(),
-        ))
+        let source_sql = source_version_query();
+        db.call_read(|conn| {
+            // One transaction, or SQLite locks the database again for each statement.
+            let _read = conn.unchecked_transaction().ok();
+            Ok(requests
+                .iter()
+                .map(|request| work_key(conn, &source_sql, request))
+                .collect())
+        })
+        .expect("the closure cannot fail")
     }
 
     /// Stop accepting work and unblock all workers (they exit). Draining calls
@@ -605,14 +614,46 @@ pub(crate) fn source_version_for(db: &Arc<Db>, file_id: i64, kind: ThumbKind) ->
     if kind == ThumbKind::Full {
         return Ok(0);
     }
-    db.call_read(move |conn| {
-        let sql = format!(
-            "SELECT {} FROM files f JOIN groups g ON g.id=f.group_id WHERE f.id=?1 AND f.status=0",
-            source_version_sql()
-        );
-        let value: String = conn.query_row(&sql, [file_id], |r| r.get(0))?;
-        Ok(source_version(&value))
-    })
+    db.call_read(|conn| query_source_version(conn, &source_version_query(), file_id))
+}
+
+fn source_version_query() -> String {
+    format!(
+        "SELECT {} FROM files f JOIN groups g ON g.id=f.group_id WHERE f.id=?1 AND f.status=0",
+        source_version_sql()
+    )
+}
+
+fn query_source_version(conn: &Connection, sql: &str, file_id: i64) -> AppResult<u64> {
+    let value: String = conn
+        .prepare_cached(sql)?
+        .query_row([file_id], |r| r.get(0))?;
+    Ok(source_version(&value))
+}
+
+fn work_key(conn: &Connection, source_sql: &str, request: &ThumbRequest) -> AppResult<WorkKey> {
+    let version = match request.known_version {
+        Some(version) => version,
+        None => conn
+            .prepare_cached("SELECT mtime, orientation FROM files WHERE id = ?1 AND status = 0")?
+            .query_row([request.file_id], |r| {
+                Ok(CacheVersion {
+                    mtime: r.get(0)?,
+                    orientation: r.get::<_, Option<i64>>(1)?.unwrap_or(1),
+                })
+            })?,
+    };
+    let source = match request.kind {
+        ThumbKind::Full => 0,
+        _ => query_source_version(conn, source_sql, request.file_id)?,
+    };
+    Ok((
+        request.file_id,
+        request.kind as u8,
+        Some(version),
+        source,
+        preview_long_edge(),
+    ))
 }
 
 fn source_cache_rel_path(
@@ -2453,6 +2494,100 @@ mod tests {
                 background: VecDeque::new(),
                 in_flight: HashMap::new(),
             }
+        }
+
+        /// A pool with no workers, so the queued work stays for inspection.
+        fn idle_pool(db: Arc<Db>) -> ThumbPool {
+            ThumbPool {
+                db: Mutex::new(Some(db)),
+                queue: Arc::new(Queue {
+                    cancelled: Arc::new(AtomicBool::new(false)),
+                    ingest_stopped: AtomicBool::new(false),
+                    items: Mutex::new(Some(empty())),
+                    signal: Condvar::new(),
+                    max_interactive: 16,
+                }),
+                handles: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn request(file_id: i64, kind: ThumbKind, errors: &mpsc::Sender<i64>) -> ThumbRequest {
+            let errors = errors.clone();
+            ThumbRequest {
+                file_id,
+                kind,
+                known_version: None,
+                also_thumb: false,
+                cache_checked: false,
+                respond: Box::new(move |result| {
+                    if result.is_err() {
+                        let _ = errors.send(file_id);
+                    }
+                }),
+            }
+        }
+
+        #[test]
+        fn a_batch_joins_equal_work_and_rejects_only_the_missing_file() {
+            let dir = tempfile::tempdir().unwrap();
+            let db = Arc::new(Db::open(dir.path()).unwrap());
+            db.call(|c| {
+                for id in 1..=4 {
+                    c.execute("INSERT INTO groups (id, created_at) VALUES (?1, 0)", [id])?;
+                    c.execute(
+                        "INSERT INTO files
+                           (id, rel_path, basename, dir, ext, kind, size, mtime, group_id)
+                         VALUES (?1, ?1 || '.jpg', ?1, '', 'jpg', 1, 1, 1, ?1)",
+                        [id],
+                    )?;
+                }
+                Ok(())
+            })
+            .unwrap();
+            let pool = idle_pool(db);
+            let (tx, rx) = mpsc::channel();
+            pool.enqueue(request(1, ThumbKind::Thumb, &tx));
+            pool.enqueue_background(request(2, ThumbKind::Thumb, &tx));
+            let running = {
+                let mut guard = pool.queue.items.lock().unwrap();
+                let q = guard.as_mut().unwrap();
+                let key = q.background.pop_front().unwrap().key;
+                q.in_flight.insert(key, Vec::new());
+                key
+            };
+            pool.enqueue_background(request(3, ThumbKind::Thumb, &tx));
+
+            use ThumbKind::{Full, Thumb};
+            pool.enqueue_background_batch(
+                [
+                    (4, Thumb),
+                    (99, Thumb),
+                    (3, Thumb),
+                    (1, Thumb),
+                    (4, Thumb),
+                    (2, Thumb),
+                    (1, Full),
+                ]
+                .map(|(id, kind)| request(id, kind, &tx))
+                .into(),
+            );
+
+            assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![99]);
+            let guard = pool.queue.items.lock().unwrap();
+            let q = guard.as_ref().unwrap();
+            let shape = |queue: &VecDeque<Pending>| {
+                queue
+                    .iter()
+                    .map(|p| (p.key.0, p.kind, p.responders.len(), p.needs_row))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(shape(&q.interactive), vec![(1, Thumb, 2, true)]);
+            assert_eq!(
+                shape(&q.background),
+                vec![(3, Thumb, 2, true), (4, Thumb, 2, true), (1, Full, 1, true)]
+            );
+            assert_eq!(q.in_flight[&running].len(), 1);
+            assert_eq!(q.background[2].key.3, 0, "Full has no source version");
         }
 
         #[test]
