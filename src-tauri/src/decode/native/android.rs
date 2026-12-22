@@ -84,6 +84,8 @@ pub(super) fn decode_jpeg(bytes: &[u8], sample: u32) -> Option<DynamicImage> {
         if (api.decode)(decoder.0, pixels.as_mut_ptr().cast(), stride, pixels.len()) != SUCCESS {
             return None;
         }
-        RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8)
+        // RGB, as the in-process decoder gives. A resize of RGBA takes much longer.
+        let rgba = DynamicImage::ImageRgba8(RgbaImage::from_raw(width, height, pixels)?);
+        Some(DynamicImage::ImageRgb8(rgba.into_rgb8()))
     }
 }
