@@ -1,9 +1,10 @@
 pub mod memcache;
+pub mod segments;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +16,7 @@ use crate::db::Db;
 use crate::decode;
 use crate::error::{AppError, AppResult};
 use crate::store::ProjectStore;
+use segments::CacheStore;
 
 pub const THUMB_LONG_EDGE: u32 = 384;
 
@@ -187,7 +189,7 @@ pub struct ThumbPool {
 }
 
 impl ThumbPool {
-    pub fn start(db: Arc<Db>, store: Arc<dyn ProjectStore>, root: PathBuf) -> ThumbPool {
+    pub fn start(db: Arc<Db>, store: Arc<dyn ProjectStore>) -> ThumbPool {
         // Mirrors the rayon cap in lib.rs, which this pool was never covered by:
         // each in-flight decode holds the source bytes plus a full-size decode
         // plus a resize buffer, so an 8-core phone spawning 7 workers reached
@@ -225,11 +227,10 @@ impl ThumbPool {
             let queue = queue.clone();
             let db = db.clone();
             let store = store.clone();
-            let root = root.clone();
             handles.push(
                 thread::Builder::new()
                     .name(format!("thumb-{i}"))
-                    .spawn(move || worker_loop(queue, db, store, root))
+                    .spawn(move || worker_loop(queue, db, store))
                     .expect("failed to spawn thumb worker"),
             );
         }
@@ -472,7 +473,7 @@ impl Drop for ThumbPool {
     }
 }
 
-fn worker_loop(queue: Arc<Queue>, db: Arc<Db>, store: Arc<dyn ProjectStore>, root: PathBuf) {
+fn worker_loop(queue: Arc<Queue>, db: Arc<Db>, store: Arc<dyn ProjectStore>) {
     decode::video::set_cancellation(queue.cancelled.clone());
     loop {
         let pending = {
@@ -522,7 +523,7 @@ fn worker_loop(queue: Arc<Queue>, db: Arc<Db>, store: Arc<dyn ProjectStore>, roo
         // shrink by one for the rest of the session, and the ingest pass would
         // never reach its final count.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            produce_cached(&db, store.as_ref(), &root, request)
+            produce_cached(&db, store.as_ref(), request)
         }))
         .unwrap_or_else(|payload| {
             let message = crate::panic_message(payload.as_ref());
@@ -679,7 +680,11 @@ pub(crate) fn prune_cache(db: &Arc<Db>, root: &Path) -> AppResult<usize> {
     // prune rather than deleted out from under the row about to name it.
     let started = SystemTime::now() - std::time::Duration::from_secs(2);
     let directory = root.join(".cullant/thumbs");
-    for path in [root.join(".cullant"), directory.clone()] {
+    for path in [
+        root.join(".cullant"),
+        directory.clone(),
+        directory.join("pack"),
+    ] {
         match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(AppError::Other(
@@ -691,12 +696,12 @@ pub(crate) fn prune_cache(db: &Arc<Db>, root: &Path) -> AppResult<usize> {
             Err(error) => return Err(error.into()),
         }
     }
+    let mut removed = db.cache().prune(&referenced)?;
     let buckets = match std::fs::read_dir(directory) {
         Ok(buckets) => buckets,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(removed),
         Err(error) => return Err(error.into()),
     };
-    let mut removed = 0;
     for bucket in buckets {
         let bucket = bucket?;
         let name = bucket.file_name().to_string_lossy().into_owned();
@@ -741,12 +746,7 @@ pub(crate) fn prune_cache(db: &Arc<Db>, root: &Path) -> AppResult<usize> {
 /// listing answers "is it there" for all of them; a file that is there but
 /// damaged is still caught where it is served, by `read_cached_jpeg`.
 pub(crate) fn invalidate_cache_rows(db: &Arc<Db>) -> AppResult<()> {
-    let root = db
-        .path()
-        .parent()
-        .and_then(Path::parent)
-        .ok_or_else(|| AppError::Other("project database has no data directory".into()))?
-        .to_path_buf();
+    db.cache().validate();
     db.call(|conn| {
         conn.execute("UPDATE files SET width=NULL, height=NULL WHERE kind=0 AND EXISTS(SELECT 1 FROM thumbnails t WHERE t.file_id=files.id AND t.failed=0 AND t.cache_path NOT LIKE '%_r2_%' AND t.cache_path NOT LIKE '%_r2s%')", [])?;
         Ok(())
@@ -759,7 +759,7 @@ pub(crate) fn invalidate_cache_rows(db: &Arc<Db>) -> AppResult<()> {
         let entries = statement.query_map([], |row| Ok((row.get::<_,i64>(0)?, row.get::<_,i64>(1)?, row.get::<_,String>(2)?, row.get::<_,i64>(3)?, row.get::<_,i64>(4)?, row.get::<_,String>(5)?, row.get::<_,bool>(6)?, row.get::<_,i64>(7)?, row.get::<_,u32>(8)?)))?.collect::<Result<Vec<_>,_>>()?;
         Ok(entries)
     })?;
-    let listing = cache_listing(&root);
+    let listing = db.cache().listing();
     let mut stale = Vec::new();
     for (id, kind_i, path, mtime, orientation, source, failed, source_mtime, long_edge) in entries {
         let kind = match kind_i {
@@ -842,7 +842,7 @@ pub(crate) fn cached_artifact_path(root: &Path, relative: &str) -> Option<PathBu
 }
 
 pub(crate) fn cached_row_ready(
-    root: &Path,
+    cache: &CacheStore,
     relative: &str,
     file_id: i64,
     version: CacheVersion,
@@ -850,11 +850,7 @@ pub(crate) fn cached_row_ready(
     source_version: u64,
 ) -> bool {
     relative == source_cache_rel_path(file_id, version, kind, source_version)
-        && cached_artifact_ready(root, relative)
-}
-
-pub(crate) fn cached_artifact_ready(root: &Path, relative: &str) -> bool {
-    cached_artifact_path(root, relative).is_some_and(|path| cached_jpeg_dimensions(&path).is_some())
+        && cache.ready(relative)
 }
 
 fn cached_jpeg_dimensions(path: &Path) -> Option<(u32, u32)> {
@@ -1350,7 +1346,7 @@ fn dhash(img: &DynamicImage) -> u64 {
 /// immediately (`render_and_store`). Borrows `decoded` so several kinds can be
 /// rendered from one decode.
 pub(crate) fn render_to_cache(
-    root: &Path,
+    cache: &CacheStore,
     meta: &SourceMeta,
     decoded: &DynamicImage,
     kind: ThumbKind,
@@ -1412,40 +1408,7 @@ pub(crate) fn render_to_cache(
         source_version,
         preview_edge,
     );
-    let cache_abs = root.join(".cullant").join("thumbs").join(&cache_rel);
-    if let Some(parent) = cache_abs.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    // Write via temp file + rename so a crashed worker never leaves a
-    // truncated JPEG in the cache.
-    static TEMP_ID: AtomicU64 = AtomicU64::new(0);
-    let tmp = cache_abs.with_extension(format!(
-        "{}.{}.tmp",
-        std::process::id(),
-        TEMP_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = (|| -> std::io::Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        file.write_all(&jpeg)?;
-        drop(file);
-        match std::fs::rename(&tmp, &cache_abs) {
-            Ok(()) => Ok(()),
-            Err(_) if cached_jpeg_dimensions(&cache_abs).is_some() => std::fs::remove_file(&tmp),
-            Err(_) if cache_abs.is_file() => {
-                std::fs::remove_file(&cache_abs)?;
-                std::fs::rename(&tmp, &cache_abs)
-            }
-            Err(error) => Err(error),
-        }
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written?;
+    cache.put(&cache_rel, &jpeg)?;
     drop(profile_write);
 
     let row = ThumbRow {
@@ -1530,12 +1493,11 @@ fn write_thumb_row(conn: &Connection, row: &ThumbRow) -> rusqlite::Result<()> {
 /// pass reach this through [`produce_cached`].
 pub(crate) fn render_and_store(
     db: &Arc<Db>,
-    root: &Path,
     meta: &SourceMeta,
     decoded: &DynamicImage,
     kind: ThumbKind,
 ) -> AppResult<Vec<u8>> {
-    let (jpeg, row) = render_to_cache(root, meta, decoded, kind)?;
+    let (jpeg, row) = render_to_cache(db.cache(), meta, decoded, kind)?;
     let old_path: Option<String> = db.call(move |conn| {
         let old = conn
             .query_row(
@@ -1570,9 +1532,7 @@ pub(crate) fn render_and_store(
             meta.preview_edge,
         )
     }) {
-        if let Some(path) = cached_artifact_path(root, &old) {
-            let _ = std::fs::remove_file(path);
-        }
+        db.cache().remove(&old);
     }
     Ok(jpeg)
 }
@@ -1612,7 +1572,7 @@ impl Produce {
 
 /// Return cached bytes for a thumbnail, generating (and caching) on miss.
 /// Source media is read through `store`; the JPEG cache lives on the real
-/// filesystem under `root/.cullant/thumbs` (private app storage on Android).
+/// filesystem in `Db::cache` (private app storage on Android).
 /// Also used by the ingest pass's background preview tier — the disk-cache
 /// short-circuit and temp+rename writes make it race-safe with the pool.
 /// With an optional `known` version supplied by the caller (from the request
@@ -1626,7 +1586,6 @@ impl Produce {
 pub(crate) fn produce_cached(
     db: &Arc<Db>,
     store: &dyn ProjectStore,
-    root: &Path,
     req: Produce,
 ) -> AppResult<Vec<u8>> {
     let Produce {
@@ -1642,8 +1601,7 @@ pub(crate) fn produce_cached(
     // below (it needs rel_path anyway); every other kind can hit here.
     if let Some(version) = known.filter(|v| !cache_checked && v.orientation != 0) {
         let cache_rel = resolved_cache_rel_path(db, file_id, version, kind)?;
-        let cache_abs = root.join(".cullant").join("thumbs").join(&cache_rel);
-        if let Some(bytes) = read_cached_jpeg(&cache_abs) {
+        if let Some(bytes) = db.cache().get(&cache_rel) {
             // Only the pregeneration pass gets here with `record_hit`, and only
             // for a file it already established has no usable row. Rebuilding a
             // project's DB while `.cullant/thumbs` survives would otherwise
@@ -1714,14 +1672,10 @@ pub(crate) fn produce_cached(
         kind,
         source_version,
     );
-    let cache_abs = root.join(".cullant").join("thumbs").join(&cache_rel);
     // Re-check the cache under the authoritative version. Skipped work only when
     // `known` was present AND equal to it AND already missed above; the
     // redundant read is a cheap stat on the cold/miss path.
-    if let Some(bytes) = (!unresolved)
-        .then(|| read_cached_jpeg(&cache_abs))
-        .flatten()
-    {
+    if let Some(bytes) = (!unresolved).then(|| db.cache().get(&cache_rel)).flatten() {
         return Ok(bytes);
     }
 
@@ -1838,11 +1792,11 @@ pub(crate) fn produce_cached(
     // its own pass. A failure here is not fatal: the straggler thumbnail pass
     // picks it up.
     if also_thumb && kind == ThumbKind::Preview {
-        if let Err(err) = render_and_store(db, root, &meta, &decoded, ThumbKind::Thumb) {
+        if let Err(err) = render_and_store(db, &meta, &decoded, ThumbKind::Thumb) {
             tracing::debug!("fused thumbnail for {rel_path} failed: {err}");
         }
     }
-    render_and_store(db, root, &meta, &decoded, kind)
+    render_and_store(db, &meta, &decoded, kind)
 }
 
 /// Record that a source could not be decoded for `kind` at `mtime`, so the
@@ -2043,13 +1997,8 @@ mod tests {
                     .unwrap();
                 let expected = apply_orientation(Cow::Borrowed(&original), i64::from(orientation));
                 for kind in [ThumbKind::Thumb, ThumbKind::Preview] {
-                    let bytes = produce_cached(
-                        &db,
-                        &store,
-                        dir.path(),
-                        Produce::interactive(id, kind, None),
-                    )
-                    .unwrap();
+                    let bytes =
+                        produce_cached(&db, &store, Produce::interactive(id, kind, None)).unwrap();
                     let image = image::load_from_memory(&bytes).unwrap().to_rgb8();
                     assert_eq!(image.dimensions(), (expected.width(), expected.height()));
                     let reference = expected.to_rgb8();
@@ -2081,7 +2030,6 @@ mod tests {
                 let bytes = produce_cached(
                     &db,
                     &store,
-                    dir.path(),
                     Produce::interactive(
                         id,
                         ThumbKind::Preview,
@@ -2124,13 +2072,7 @@ mod tests {
             .call_read(|c| Ok(c.query_row("SELECT id FROM files WHERE kind=0", [], |r| r.get(0))?))
             .unwrap();
         for kind in [ThumbKind::Thumb, ThumbKind::Preview, ThumbKind::Full] {
-            let bytes = produce_cached(
-                &db,
-                &store,
-                dir.path(),
-                Produce::interactive(id, kind, None),
-            )
-            .unwrap();
+            let bytes = produce_cached(&db, &store, Produce::interactive(id, kind, None)).unwrap();
             assert!(image::load_from_memory(&bytes).is_ok());
         }
         let failed: i64 = db
@@ -2163,7 +2105,6 @@ mod tests {
         let before = produce_cached(
             &db,
             &store,
-            dir.path(),
             Produce::interactive(id, ThumbKind::Preview, None),
         )
         .unwrap();
@@ -2176,7 +2117,6 @@ mod tests {
         let after = produce_cached(
             &db,
             &store,
-            dir.path(),
             Produce::interactive(id, ThumbKind::Preview, None),
         )
         .unwrap();
@@ -2192,7 +2132,6 @@ mod tests {
         let decoupled = produce_cached(
             &db,
             &store,
-            dir.path(),
             Produce::interactive(id, ThumbKind::Preview, None),
         )
         .unwrap();
@@ -2239,13 +2178,9 @@ mod tests {
             })
             .unwrap();
         for id in ids {
-            let bytes = produce_cached(
-                &db,
-                &store,
-                dir.path(),
-                Produce::interactive(id, ThumbKind::Full, None),
-            )
-            .unwrap();
+            let bytes =
+                produce_cached(&db, &store, Produce::interactive(id, ThumbKind::Full, None))
+                    .unwrap();
             assert_eq!(
                 &bytes[..2],
                 &[255, 216],
@@ -2283,7 +2218,6 @@ mod tests {
         let pool = ThumbPool::start(
             db.clone(),
             Arc::new(crate::store::LocalFsStore::new(dir.path())),
-            dir.path().to_path_buf(),
         );
         let request = |kind, orientation| {
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -2340,6 +2274,7 @@ mod tests {
             preview_edge: preview_long_edge(),
             src_dims: None,
         };
+        let cache = CacheStore::new(dir.path());
         let barrier = std::sync::Barrier::new(16);
         std::thread::scope(|scope| {
             let handles: Vec<_> = (0..16)
@@ -2347,7 +2282,7 @@ mod tests {
                     scope.spawn(|| {
                         barrier.wait();
                         for _ in 0..8 {
-                            render_to_cache(dir.path(), &meta, &decoded, ThumbKind::Thumb).unwrap();
+                            render_to_cache(&cache, &meta, &decoded, ThumbKind::Thumb).unwrap();
                         }
                     })
                 })
@@ -2356,15 +2291,15 @@ mod tests {
                 handle.join().unwrap();
             }
         });
-        let path = dir.path().join(".cullant/thumbs").join(cache_rel_path(
+        let key = cache_rel_path(
             7,
             CacheVersion {
                 mtime: 1,
                 orientation: 1,
             },
             ThumbKind::Thumb,
-        ));
-        assert!(image::load_from_memory(&std::fs::read(path).unwrap()).is_ok());
+        );
+        assert!(image::load_from_memory(&cache.get(&key).unwrap()).is_ok());
     }
 
     #[test]
@@ -2392,17 +2327,12 @@ mod tests {
             produce_cached(
                 &db,
                 &store,
-                dir.path(),
                 Produce::interactive(id, ThumbKind::Thumb, None),
             )
             .unwrap();
         }
-        let bucket = dir
-            .path()
-            .join(".cullant/thumbs")
-            .join(format!("{:02x}", id % 256));
         assert_eq!(
-            std::fs::read_dir(bucket).unwrap().count(),
+            db.cache().listing().len(),
             1,
             "Only the current rendered version is retained"
         );
@@ -2563,7 +2493,6 @@ mod tests {
         let bytes = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, None),
         )
         .unwrap();
@@ -2574,7 +2503,6 @@ mod tests {
         let again = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, None),
         )
         .unwrap();
@@ -2610,7 +2538,6 @@ mod tests {
         let bytes = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, Some(version)),
         )
         .unwrap();
@@ -2618,7 +2545,6 @@ mod tests {
         let hit = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, Some(version)),
         )
         .unwrap();
@@ -2632,7 +2558,6 @@ mod tests {
         let stale_result = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, Some(stale)),
         );
         assert!(stale_result.is_err());
@@ -2694,7 +2619,6 @@ mod tests {
         produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Preview, None),
         )
         .unwrap();
@@ -2706,7 +2630,6 @@ mod tests {
         produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, None),
         )
         .unwrap();
@@ -2749,7 +2672,6 @@ mod tests {
         let bytes = produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, None),
         )
         .unwrap();
@@ -2783,7 +2705,6 @@ mod tests {
         produce_cached(
             &db,
             &store,
-            root,
             Produce::interactive(id, ThumbKind::Thumb, None),
         )
         .unwrap();
@@ -2833,7 +2754,7 @@ mod tests {
             preview_edge: preview_long_edge(),
             src_dims: None,
         };
-        render_and_store(&db, root, &meta, &decoded, ThumbKind::Thumb).unwrap();
+        render_and_store(&db, &meta, &decoded, ThumbKind::Thumb).unwrap();
         let (w, h): (Option<i64>, Option<i64>) = db
             .call(move |c| {
                 Ok(c.query_row(
@@ -2899,7 +2820,7 @@ mod tests {
             .unwrap();
         let store: Arc<dyn ProjectStore> =
             Arc::new(PanickingStore(crate::store::LocalFsStore::new(root)));
-        let pool = ThumbPool::start(db.clone(), store, root.to_path_buf());
+        let pool = ThumbPool::start(db.clone(), store);
 
         // More requests than workers: a worker that died on the first panic
         // would leave the later ones unanswered.

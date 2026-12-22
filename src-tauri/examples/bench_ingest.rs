@@ -22,7 +22,7 @@ fn main() {
     let t_scan = t0.elapsed();
 
     let t1 = Instant::now();
-    let (meta, thumbs, previews) = bench::ingest(&db, &store, cache.path());
+    let (meta, thumbs, previews) = bench::ingest(&db, &store);
     let t_ingest = t1.elapsed();
 
     println!("scan:   {found} files in {t_scan:.2?}");

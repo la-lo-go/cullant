@@ -98,12 +98,8 @@ pub mod bench {
 
     /// Run the two-phase ingest; returns
     /// `(metadata updated, thumbnails done, previews done)`.
-    pub fn ingest(
-        db: &Arc<Db>,
-        store: &Arc<dyn ProjectStore>,
-        root: &Path,
-    ) -> (usize, usize, usize) {
-        let thumbs = crate::thumbs::ThumbPool::start(db.clone(), store.clone(), root.to_path_buf());
+    pub fn ingest(db: &Arc<Db>, store: &Arc<dyn ProjectStore>) -> (usize, usize, usize) {
+        let thumbs = crate::thumbs::ThumbPool::start(db.clone(), store.clone());
         let mut meta = 0usize;
         let mut thumbs_done = 0usize;
         let mut previews = 0usize;
