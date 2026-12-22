@@ -185,7 +185,7 @@ The host build compiles neither the Android Rust nor the Kotlin. Ask for each
 one directly.
 
 ```sh
-# Android Rust: store/saf.rs, and the SAF plugin's mobile.rs
+# Android Rust: store/saf.rs, decode/native/android.rs, and the SAF plugin's mobile.rs
 export ANDROID_NDK_HOME="C:\Android\sdk\ndk\27.2.12479018"
 NDK_BIN="C:/Android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/windows-x86_64/bin"
 export PATH="$NDK_BIN:$PATH" \
@@ -271,7 +271,13 @@ It checks old failure records and visible group members in separate mode.
 It saves `results.json` and screenshots in the output folder. It restores app preferences.
 
 These fixtures test cache and UI behavior. They do not test RAW decoding.
-Cache validation checks the JPEG header and end marker. It does not decode every cached pixel.
+Generated JPEGs are in `.cullant/thumbs/pack/`. Loose files in `.cullant/thumbs/` are the fallback.
+The scripts use `scripts/photo-cache.mjs` to read and change both forms.
+The app holds the pack index in memory. Change the pack only when the app is closed.
+
+For a loose file, cache validation checks the JPEG header and end marker.
+For a packed entry, the read checks the hash of the key and of the data.
+Cache validation does not decode every cached pixel.
 
 The same cache code runs on desktop and Android. Run Android device checks separately.
 

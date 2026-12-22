@@ -11,9 +11,11 @@ A final pass prepares missing thumbnails. Valid cache entries skip generation.
 
 A paired RAW can use its JPEG companion for previews and thumbnails.
 A RAW without a companion uses an embedded image. The current path does not develop sensor pixels.
-JPEG decoding uses a reduced IDCT resolution when that resolution meets the requested size.
+JPEG decoding uses the platform decoder first: WIC or Android `AImageDecoder`.
+The in-process decoder uses a reduced IDCT resolution when that resolution meets the requested size.
 The resize uses `fast_image_resize`, with SIMD and Rayon enabled. Orientation follows resizing.
-The `image` crate encodes the results as JPEG. The app writes each cache file through a temporary file and rename.
+`libjpeg-turbo-rs` encodes the results as JPEG. The app appends each JPEG to a segment file of the cache.
+A loose file, written through a temporary file and rename, is the fallback.
 
 These choices reduce work before GPU processing could start. This study preserves them.
 The relevant entry points are `scan::ingest::run_ingest_inner`, `thumbs::produce_cached`, and `thumbs::render_to_cache`.
@@ -41,7 +43,7 @@ Stage durations can overlap. Never add all stage totals to obtain elapsed prepar
 | `resize.*` | Resize or no-op check, for each output size |
 | `orientation.*` | Rotation and reflection, including no-op checks |
 | `jpeg_encode.*` | Output JPEG encoding |
-| `cache_write` | Cache path setup, directory creation, write, and rename |
+| `cache_write` | Append to the cache pack, or loose file write and rename |
 | `dhash` | Similarity hash from the thumbnail |
 | `db.write_wait` | Caller time through completion of a writer job, including execution |
 | `db.write_execute` | Execution within the writer job; nested within caller time |
@@ -93,7 +95,7 @@ The native backend choices follow the [wgpu platform table](https://github.com/g
 
 | Platform | Possible compute backend | Work and limits |
 | --- | --- | --- |
-| Windows | D3D12 or Vulkan | A resize prototype is feasible. Production support must cover integrated and discrete adapters, drivers, and device loss. WIC in this repository handles HEIF; it does not replace the JPEG pipeline. |
+| Windows | D3D12 or Vulkan | A resize prototype is feasible. Production support must cover integrated and discrete adapters, drivers, and device loss. WIC in this repository decodes JPEG and HEIF; it does not prove GPU execution. |
 | Linux | Vulkan | The same shader can be reused. Adapter discovery, driver coverage, packaging, and CPU fallback need real device tests. |
 | macOS | Metal | The shared compute path is feasible. The current HEIF fallback uses ffmpeg; a native Apple codec path would be a separate change. Test both output quality and transfer cost. |
 | Android | Vulkan | Device support must be detected. Keep SAF access and bound memory use. Test foreground responsiveness, thermal throttling, and battery use on phones. |
