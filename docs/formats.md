@@ -116,20 +116,20 @@ upgrade.
 
 `jpg` `jpeg` `png` `tif` `tiff` `webp` `bmp` `gif`
 
-Cullant decodes these in its own process. A JPEG goes to the platform decoder
+Cullant decodes these with its built-in decoders. A JPEG goes to the platform decoder
 first: WIC on Windows, or `AImageDecoder` on Android API 30 and later. This
 includes the embedded preview of a RAW.
 
-The in-process decoder in `decode/jpeg.rs` takes every other JPEG:
+The built-in decoder in `decode/jpeg.rs` takes every other JPEG:
 
 - a CMYK file, or a file that stores RGB without the YCbCr transform
 - a truncated file
 - a lossless, arithmetic or hierarchical file, or one that is not 8-bit
 - a file that the platform decoder refuses
 - a file that needs a pixel buffer above 512 MiB
-- every file on another platform
+- every file on Android below API 30, on Linux and on macOS
 
-The in-process decoder has an IDCT-scaled path. It decodes a quarter or a
+The built-in decoder has an IDCT-scaled path. It decodes a quarter or a
 sixteenth of the pixels when the target size allows it.
 
 This list also controls the **sibling borrow**. The app renders a RAW's thumbnail
