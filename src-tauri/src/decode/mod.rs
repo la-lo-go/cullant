@@ -1,6 +1,7 @@
 pub mod exif;
 pub mod heif;
 pub mod jpeg;
+mod native;
 pub mod raw;
 pub mod video;
 

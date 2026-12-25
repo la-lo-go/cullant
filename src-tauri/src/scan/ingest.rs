@@ -1098,7 +1098,7 @@ mod tests {
     /// A shared store + its ThumbPool (Phase B routes background work through it).
     fn store_and_pool(db: &Arc<Db>, root: &Path) -> (Arc<dyn ProjectStore>, ThumbPool) {
         let store: Arc<dyn ProjectStore> = Arc::new(LocalFsStore::new(root));
-        let pool = ThumbPool::start(db.clone(), store.clone(), root.to_path_buf());
+        let pool = ThumbPool::start(db.clone(), store.clone());
         (store, pool)
     }
 
@@ -1305,6 +1305,11 @@ mod tests {
         let db = project_with_jpegs(root, 3);
         run_all(&db, root);
         assert_eq!(thumb_count(&db, 0), 3);
+        let cached: Vec<_> = std::fs::read_dir(root.join(".cullant/thumbs"))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(cached, ["pack"], "an import makes no loose JPEG");
 
         std::fs::remove_dir_all(root.join(".cullant/thumbs")).unwrap();
         crate::scan::scan_project_inner(&db, root, &mut |_| {}).unwrap();
@@ -1534,7 +1539,6 @@ mod tests {
             let out = crate::thumbs::produce_cached(
                 &db,
                 &store,
-                root,
                 crate::thumbs::Produce {
                     file_id: id,
                     kind,
@@ -1617,8 +1621,10 @@ mod tests {
             })
             .unwrap();
         assert_eq!(failed, 0);
-        let cached = root.join(".cullant").join("thumbs").join(&cache_rel);
-        let bytes = std::fs::read(&cached).expect("the thumbnail reached the cache");
+        let bytes = db
+            .cache()
+            .get(&cache_rel)
+            .expect("the thumbnail reached the cache");
         let decoded = image::load_from_memory(&bytes).expect("a real JPEG");
         assert_eq!(decoded.width().max(decoded.height()), 384);
     }
@@ -1823,7 +1829,7 @@ mod tests {
                 )?)
             })
             .unwrap();
-        let bytes = std::fs::read(root.join(".cullant").join("thumbs").join(&cache_rel)).unwrap();
+        let bytes = db.cache().get(&cache_rel).unwrap();
         let rgb = image::load_from_memory(&bytes).unwrap().to_rgb8();
         let n = (rgb.width() * rgb.height()) as u64;
         let mut sum = [0u64; 3];
